@@ -1,0 +1,561 @@
+(() => {
+  const {
+    FALLBACK_COVER,
+    fetchTrendingTopPicks,
+    fetchBrowseCategoryCovers,
+    fetchArtistProfile,
+    fetchAlbumTracks,
+    searchDualCatalog,
+    searchTracks
+  } = window.ByteAPI;
+
+  const ByteLyrics = window.ByteLyrics;
+  const BytePlayer = window.BytePlayer;
+  const pState = BytePlayer.state;
+
+  const uiState = {
+    activeTab: 'home',
+    previousView: 'home',
+    searchFilter: 'all',
+    searchResultsData: { official: [], youtube: [] },
+    topPicks: JSON.parse(localStorage.getItem('bytemusic_top_picks_v2') || '[]'),
+    currentArtistData: null,
+    currentAlbumTracks: [],
+    actionTargetTrack: null
+  };
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.remove('opacity-0');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.add('opacity-0'), 3000);
+  }
+
+  BytePlayer.state.onToast = showToast;
+  BytePlayer.state.onStateUpdate = () => {
+    renderHomeRecent();
+    renderLibrary();
+    renderSheetQueue();
+  };
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // ==========================================
+  // 1. NAVIGATION & VIEW ROUTING
+  // ==========================================
+  function hideAllViews() {
+    ['home', 'search', 'library', 'artist', 'album'].forEach((v) => {
+      document.getElementById(`view-${v}`).classList.add('hidden');
+    });
+  }
+
+  function switchTab(tab) {
+    uiState.activeTab = tab;
+    uiState.previousView = tab;
+    document.querySelectorAll('.nav-btn').forEach((b) => {
+      const active = b.dataset.tab === tab;
+      b.classList.toggle('text-[#fa243c]', active);
+      b.classList.toggle('text-zinc-500', !active);
+    });
+    hideAllViews();
+    document.getElementById(`view-${tab}`).classList.remove('hidden');
+    document.getElementById('app-scroll').scrollTop = 0;
+    if (tab === 'library') renderLibrary();
+  }
+
+  // ==========================================
+  // 2. CLICKABLE ARTIST PROFILE & ALBUM VIEWS
+  // ==========================================
+  async function openArtistPage(artistName) {
+    if (!artistName || artistName === '—' || artistName === 'YouTube') return;
+
+    // Close Now Playing sheet or modals if open
+    document.getElementById('player-sheet').classList.remove('open');
+    document.getElementById('track-action-modal').classList.add('hidden');
+
+    const currentVisible = ['home', 'search', 'library', 'album'].find(
+      (v) => !document.getElementById(`view-${v}`).classList.contains('hidden')
+    );
+    if (currentVisible) uiState.previousView = currentVisible;
+
+    hideAllViews();
+    document.getElementById('view-artist').classList.remove('hidden');
+    document.getElementById('app-scroll').scrollTop = 0;
+
+    const cleanName = artistName.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].replace(/- Topic/i, '').trim();
+    document.getElementById('artist-page-name').textContent = cleanName;
+    document.getElementById('artist-genre-tag').textContent = 'Artist';
+    document.getElementById('artist-hero-img').src = FALLBACK_COVER;
+    document.getElementById('artist-loading').classList.remove('hidden');
+    document.getElementById('artist-content').classList.add('hidden');
+
+    const profile = await fetchArtistProfile(cleanName);
+    uiState.currentArtistData = profile;
+
+    document.getElementById('artist-page-name').textContent = profile.name;
+    document.getElementById('artist-genre-tag').textContent = profile.genre;
+    document.getElementById('artist-hero-img').src = profile.heroCover;
+    document.getElementById('artist-loading').classList.add('hidden');
+    document.getElementById('artist-content').classList.remove('hidden');
+
+    renderTrackRows(document.getElementById('artist-top-songs'), profile.topSongs);
+
+    const albumsEl = document.getElementById('artist-albums-grid');
+    if (!profile.albums.length) {
+      albumsEl.innerHTML = '<p class="col-span-2 text-xs text-zinc-500 py-4">No albums or singles listed.</p>';
+    } else {
+      albumsEl.innerHTML = profile.albums
+        .map(
+          (al, idx) => `
+          <div data-album-idx="${idx}" class="artist-album-card space-y-1.5 cursor-pointer active:opacity-75 transition">
+            <div class="relative aspect-square w-full rounded-xl overflow-hidden bg-zinc-900 border border-white/10 shadow-md">
+              <img src="${al.cover}" alt="" class="w-full h-full object-cover" loading="lazy" />
+              <span class="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-md text-[9px] font-bold uppercase text-white/90 border border-white/10">
+                ${escapeHtml(al.type)}
+              </span>
+            </div>
+            <div>
+              <p class="text-[13px] font-semibold text-white truncate leading-tight">${escapeHtml(al.title)}</p>
+              <p class="text-[11px] text-zinc-400 truncate mt-0.5">${escapeHtml(al.releaseYear)} • ${al.trackCount} track${al.trackCount > 1 ? 's' : ''}</p>
+            </div>
+          </div>
+        `
+        )
+        .join('');
+
+      albumsEl.querySelectorAll('.artist-album-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          const album = profile.albums[parseInt(card.dataset.albumIdx, 10)];
+          if (album) openAlbumDetail(album);
+        });
+      });
+    }
+  }
+
+  async function openAlbumDetail(album) {
+    hideAllViews();
+    document.getElementById('view-album').classList.remove('hidden');
+    document.getElementById('app-scroll').scrollTop = 0;
+
+    document.getElementById('album-type-badge').textContent = album.type || 'Release';
+    document.getElementById('album-detail-cover').src = album.cover || FALLBACK_COVER;
+    document.getElementById('album-detail-title').textContent = album.title;
+    document.getElementById('album-detail-artist').textContent = album.artist;
+    document.getElementById('album-detail-meta').textContent = `${album.releaseYear || ''} • ${album.trackCount || ''} Track${(album.trackCount || 1) > 1 ? 's' : ''}`;
+
+    const listEl = document.getElementById('album-tracks-list');
+    listEl.innerHTML = '<p class="text-xs text-zinc-400 text-center py-8">Loading tracklist...</p>';
+
+    const tracks = await fetchAlbumTracks(album.collectionId);
+    uiState.currentAlbumTracks = tracks;
+    renderTrackRows(listEl, tracks);
+  }
+
+  // ==========================================
+  // 3. TRACK ACTION SHEET (•••)
+  // ==========================================
+  function openTrackActionModal(track) {
+    if (!track) return;
+    uiState.actionTargetTrack = track;
+    document.getElementById('action-track-cover').src = track.cover || FALLBACK_COVER;
+    document.getElementById('action-track-title').textContent = track.title;
+    document.getElementById('action-track-artist').textContent = track.artist;
+    document.getElementById('action-fav-label').textContent = BytePlayer.isLiked(track)
+      ? 'Remove from Favorites'
+      : 'Add to Favorites';
+    document.getElementById('track-action-modal').classList.remove('hidden');
+  }
+
+  // ==========================================
+  // 4. DIVERSE TOP PICKS & BROWSE CATEGORIES
+  // ==========================================
+  function renderTopPicks(picks) {
+    const listEl = document.getElementById('home-picks-list');
+    if (!picks?.length) return;
+    listEl.innerHTML = picks
+      .map(
+        (p, idx) => `
+        <div class="relative flex-shrink-0 w-64 h-72 rounded-2xl overflow-hidden bg-zinc-900 border border-white/10 flex flex-col justify-between p-4 shadow-xl">
+          <img src="${p.cover}" alt="${escapeHtml(p.title)}" class="absolute inset-0 w-full h-full object-cover" loading="lazy" />
+          <div class="absolute inset-0 bg-gradient-to-t from-black/95 via-black/35 to-black/30"></div>
+
+          <div class="relative z-10 flex items-center justify-between">
+            <span class="px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md text-[10px] font-bold uppercase tracking-widest text-white/95 border border-white/10">${escapeHtml(p.tag)}</span>
+            <button data-pick-play="${idx}" aria-label="Play ${escapeHtml(p.title)}" class="w-9 h-9 rounded-full bg-[#fa243c] text-white flex items-center justify-center shadow-lg active:scale-90 transition">
+              <svg class="w-4 h-4 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            </button>
+          </div>
+
+          <div class="relative z-10 space-y-1">
+            <button data-pick-play="${idx}" class="text-left block w-full">
+              <h3 class="text-xl font-extrabold leading-tight line-clamp-2 text-white drop-shadow">${escapeHtml(p.title)}</h3>
+            </button>
+            <button data-artist-name="${escapeHtml(p.artist)}" class="artist-link text-xs font-semibold text-white/85 hover:underline truncate block max-w-full text-left">
+              ${escapeHtml(p.artist)}
+            </button>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+
+    listEl.querySelectorAll('[data-pick-play]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pick = picks[parseInt(btn.dataset.pickPlay, 10)];
+        if (!pick) return;
+        BytePlayer.primeAudioGesture();
+        showToast(`Playing ${pick.title}...`);
+        const results = await searchTracks(pick.query, pState.enginePref, pState.ytApiKey);
+        if (results.length) {
+          results[0].cover = pick.cover;
+          results[0].isHdUpgraded = true;
+          BytePlayer.playTrackFromList(results, 0);
+        } else {
+          switchTab('search');
+          document.getElementById('search-input').value = pick.query;
+          handleSearch(pick.query);
+        }
+      });
+    });
+
+    bindArtistLinks(listEl);
+  }
+
+  async function initTopPicks(force = false) {
+    if (!force && uiState.topPicks.length) renderTopPicks(uiState.topPicks);
+    const fresh = await fetchTrendingTopPicks();
+    if (fresh.length) {
+      uiState.topPicks = fresh;
+      localStorage.setItem('bytemusic_top_picks_v2', JSON.stringify(fresh));
+      renderTopPicks(fresh);
+    }
+  }
+
+  async function initBrowseCategoryCovers() {
+    const covers = await fetchBrowseCategoryCovers();
+    document.querySelectorAll('.cat-card').forEach((card) => {
+      const idx = parseInt(card.dataset.catIdx, 10);
+      const img = card.querySelector('.cat-cover');
+      if (covers[idx] && img) {
+        img.src = covers[idx];
+        img.classList.remove('hidden');
+      }
+    });
+  }
+
+  // ==========================================
+  // 5. SEARCH & TRACK LIST RENDERING
+  // ==========================================
+  function bindArtistLinks(root) {
+    root.querySelectorAll('.artist-link').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openArtistPage(btn.dataset.artistName);
+      });
+    });
+  }
+
+  function renderTrackRows(container, tracks, activeIdx = -1, isQueueList = false) {
+    if (!tracks.length) {
+      container.innerHTML = '<p class="text-xs text-zinc-500 text-center py-8">No songs found.</p>';
+      return;
+    }
+    container.innerHTML = tracks
+      .map(
+        (t, idx) => `
+        <div data-idx="${idx}" class="track-row flex items-center gap-3 py-2.5 active:bg-white/5 transition cursor-pointer">
+          <div class="relative w-12 h-12 rounded-[8px] overflow-hidden bg-zinc-900 flex-shrink-0">
+            <img src="${t.cover || FALLBACK_COVER}" alt="" class="w-full h-full object-cover" loading="lazy" />
+            ${t.source === 'youtube' ? '<span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-red-600/95 text-[8px] font-extrabold text-white tracking-tight">YT</span>' : ''}
+          </div>
+          <div class="min-w-0 flex-1">
+            <p class="text-[15px] font-medium ${idx === activeIdx ? 'text-[#fa243c]' : 'text-white'} truncate">${escapeHtml(t.title)}</p>
+            <button data-artist-name="${escapeHtml(t.artist)}" class="artist-link text-[13px] text-zinc-400 hover:text-white hover:underline truncate block max-w-full text-left">
+              ${escapeHtml(t.artist)}
+            </button>
+          </div>
+          <span class="text-xs text-zinc-500 tabular-nums">${t.duration ? BytePlayer.formatTime(t.duration) : ''}</span>
+          ${
+            isQueueList
+              ? `<button data-remove-q="${idx}" aria-label="Remove from Queue" class="p-1.5 text-zinc-400 hover:text-rose-400">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>`
+              : `<button data-more-idx="${idx}" aria-label="Track options" class="p-1.5 text-zinc-400 hover:text-white">
+                  <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+                </button>`
+          }
+        </div>
+      `
+      )
+      .join('');
+
+    container.querySelectorAll('.track-row').forEach((row) => {
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        BytePlayer.playTrackFromList(tracks, parseInt(row.dataset.idx, 10));
+      });
+    });
+
+    container.querySelectorAll('[data-more-idx]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openTrackActionModal(tracks[parseInt(btn.dataset.moreIdx, 10)]);
+      });
+    });
+
+    container.querySelectorAll('[data-remove-q]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        BytePlayer.removeFromQueue(parseInt(btn.dataset.removeQ, 10));
+      });
+    });
+
+    bindArtistLinks(container);
+  }
+
+  function renderSquareGrid(container, tracks) {
+    if (!tracks.length) {
+      container.innerHTML =
+        '<p class="col-span-2 text-xs text-zinc-500 text-center py-8">Favorite or play songs to fill your library.</p>';
+      return;
+    }
+    container.innerHTML = tracks
+      .map(
+        (t, idx) => `
+        <div data-idx="${idx}" class="grid-card space-y-1.5 cursor-pointer active:opacity-75 transition">
+          <div class="relative aspect-square w-full rounded-xl overflow-hidden bg-zinc-900 border border-white/10 shadow-md">
+            <img src="${t.cover || FALLBACK_COVER}" alt="" class="w-full h-full object-cover" loading="lazy" />
+            <button data-grid-more="${idx}" aria-label="Options" class="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/60 backdrop-blur-md flex items-center justify-center text-white">
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/></svg>
+            </button>
+            ${t.source === 'youtube' ? '<span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-md text-[9px] font-bold text-red-400 border border-white/10">YT AUDIO</span>' : ''}
+          </div>
+          <div>
+            <p class="text-[13px] font-medium text-white truncate leading-tight">${escapeHtml(t.title)}</p>
+            <button data-artist-name="${escapeHtml(t.artist)}" class="artist-link text-[12px] text-zinc-400 hover:text-white hover:underline truncate leading-tight mt-0.5 block max-w-full text-left">
+              ${escapeHtml(t.artist)}
+            </button>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+
+    container.querySelectorAll('.grid-card').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        BytePlayer.playTrackFromList(tracks, parseInt(card.dataset.idx, 10));
+      });
+    });
+
+    container.querySelectorAll('[data-grid-more]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openTrackActionModal(tracks[parseInt(btn.dataset.gridMore, 10)]);
+      });
+    });
+
+    bindArtistLinks(container);
+  }
+
+  function updateFilterPillsUI() {
+    document.querySelectorAll('.filter-pill').forEach((btn) => {
+      const active = btn.dataset.filter === uiState.searchFilter;
+      btn.className = active
+        ? 'filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#fa243c] text-white transition flex-shrink-0'
+        : 'filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10 transition flex-shrink-0';
+    });
+  }
+
+  function renderDualSearchResults() {
+    const resultsEl = document.getElementById('search-results');
+    const statusEl = document.getElementById('search-status');
+    const { official, youtube } = uiState.searchResultsData;
+
+    const showOfficial = uiState.searchFilter === 'all' || uiState.searchFilter === 'official';
+    const showYoutube = uiState.searchFilter === 'all' || uiState.searchFilter === 'youtube';
+
+    const visibleOfficial = showOfficial ? official : [];
+    const visibleYoutube = showYoutube ? youtube : [];
+
+    if (!visibleOfficial.length && !visibleYoutube.length) {
+      statusEl.textContent = 'No results found for this filter. Try switching to "All" or another query.';
+      statusEl.classList.remove('hidden');
+      resultsEl.innerHTML = '';
+      return;
+    }
+
+    statusEl.classList.add('hidden');
+    let html = '';
+
+    if (visibleOfficial.length) {
+      html += `
+        <div class="space-y-1">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold tracking-tight text-white">Official Music</h2>
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-400">320KBPS AAC • LOCK-SCREEN</span>
+          </div>
+          <div id="search-sec-official" class="divide-y divide-white/10"></div>
+        </div>
+      `;
+    }
+
+    if (visibleYoutube.length) {
+      html += `
+        <div class="space-y-1">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold tracking-tight text-white">YouTube Audio — Live &amp; Covers</h2>
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-zinc-300">STUDIO MATCH / VIDEO</span>
+          </div>
+          <div id="search-sec-youtube" class="divide-y divide-white/10"></div>
+        </div>
+      `;
+    }
+
+    resultsEl.innerHTML = html;
+
+    if (visibleOfficial.length) renderTrackRows(document.getElementById('search-sec-official'), visibleOfficial);
+    if (visibleYoutube.length) renderTrackRows(document.getElementById('search-sec-youtube'), visibleYoutube);
+  }
+
+  async function handleSearch(query) {
+    const statusEl = document.getElementById('search-status');
+    const resultsEl = document.getElementById('search-results');
+    const browseEl = document.getElementById('browse-categories');
+    const pillsEl = document.getElementById('search-filter-pills');
+    const cancelBtn = document.getElementById('btn-search-cancel');
+
+    if (!query.trim()) {
+      uiState.searchResultsData = { official: [], youtube: [] };
+      resultsEl.innerHTML = '';
+      statusEl.classList.add('hidden');
+      pillsEl.classList.add('hidden');
+      browseEl.classList.remove('hidden');
+      cancelBtn.classList.add('hidden');
+      return;
+    }
+
+    browseEl.classList.add('hidden');
+    cancelBtn.classList.remove('hidden');
+    pillsEl.classList.remove('hidden');
+    updateFilterPillsUI();
+
+    statusEl.textContent = `Searching Official & YouTube Audio for "${query}"...`;
+    statusEl.classList.remove('hidden');
+
+    BytePlayer.ensureYtPlayer();
+
+    if (pState.enginePref === 'youtube') {
+      const ytOnly = await searchTracks(query, 'youtube', pState.ytApiKey);
+      uiState.searchResultsData = { official: [], youtube: ytOnly };
+    } else {
+      uiState.searchResultsData = await searchDualCatalog(query, pState.ytApiKey);
+    }
+
+    renderDualSearchResults();
+  }
+
+  function renderHomeRecent() {
+    const sec = document.getElementById('home-recent-section');
+    const grid = document.getElementById('home-recent-grid');
+    if (!pState.recent.length) {
+      sec.classList.add('hidden');
+      return;
+    }
+    sec.classList.remove('hidden');
+    renderSquareGrid(grid, pState.recent.slice(0, 6));
+  }
+
+  function renderLibrary() {
+    document.getElementById('liked-count').textContent = pState.liked.length;
+    document.getElementById('queue-count').textContent = pState.queue.length;
+    document.getElementById('btn-play-all-liked').classList.toggle('hidden', pState.liked.length === 0);
+    renderSquareGrid(document.getElementById('library-grid'), pState.liked);
+  }
+
+  function renderSheetQueue() {
+    document.getElementById('queue-count').textContent = pState.queue.length;
+    renderTrackRows(document.getElementById('sheet-queue-list'), pState.queue, pState.currentIndex, true);
+  }
+
+  // ==========================================
+  // 6. EVENT BINDINGS
+  // ==========================================
+  document.querySelectorAll('.nav-btn').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  document.querySelectorAll('.cat-card').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const q = btn.dataset.q;
+      switchTab('search');
+      document.getElementById('search-input').value = q;
+      handleSearch(q);
+    });
+  });
+
+  document.querySelectorAll('.filter-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      uiState.searchFilter = btn.dataset.filter;
+      updateFilterPillsUI();
+      renderDualSearchResults();
+    });
+  });
+
+  let searchTimer;
+  document.getElementById('search-input').addEventListener('input', (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => handleSearch(e.target.value), 420);
+  });
+  document.getElementById('btn-search-cancel').addEventListener('click', () => {
+    const inp = document.getElementById('search-input');
+    inp.value = '';
+    handleSearch('');
+  });
+
+  // Artist & Album navigation
+  document.getElementById('btn-artist-back').addEventListener('click', () => switchTab(uiState.previousView));
+  document.getElementById('btn-artist-play-all').addEventListener('click', () => {
+    if (uiState.currentArtistData?.topSongs?.length) {
+      BytePlayer.playTrackFromList(uiState.currentArtistData.topSongs, 0);
+    }
+  });
+  document.getElementById('btn-album-back').addEventListener('click', () => {
+    if (uiState.currentArtistData) {
+      hideAllViews();
+      document.getElementById('view-artist').classList.remove('hidden');
+    } else {
+      switchTab(uiState.previousView);
+    }
+  });
+  document.getElementById('album-detail-artist').addEventListener('click', (e) => {
+    openArtistPage(e.currentTarget.textContent);
+  });
+  document.getElementById('btn-album-play-all').addEventListener('click', () => {
+    if (uiState.currentAlbumTracks.length) {
+      BytePlayer.playTrackFromList(uiState.currentAlbumTracks, 0);
+    }
+  });
+
+  // Clickable artist names in Now Playing sheet
+  document.getElementById('sheet-artist').addEventListener('click', (e) => {
+    openArtistPage(e.currentTarget.textContent);
+  });
+  document.getElementById('compact-artist').addEventListener('click', (e) => {
+    openArtistPage(e.currentTarget.textContent);
+  });
+
+  // Library rows
+  document.getElementById('lib-row-liked').addEventListener('click', () => {
+    if (pState.liked.length) BytePlayer.playTrackFromList(pState.liked, 0);
+    else showToast('Tap the heart on any song to favorite it');
+  });
+  document.getElementById('btn-play-all-liked').addEventListener('click', () => {
+    if (pState.liked.length) BytePlayer.playTrackFromList(pState.liked, 0
