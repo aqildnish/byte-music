@@ -44,8 +44,14 @@
   const audio = document.getElementById('audio-player');
   const pipVideo = document.getElementById('pip-video');
 
+  // Ensure pipVideo supports inline + WebKit PiP on iOS Safari
+  pipVideo.setAttribute('playsinline', '');
+  pipVideo.setAttribute('webkit-playsinline', '');
+  pipVideo.removeAttribute('disablePictureInPicture');
+  pipVideo.muted = true;
+
   // ==========================================
-  // 1. iOS AUDIO SESSION API (Enables Background & Lock-Screen Playback)
+  // 1. iOS AUDIO SESSION API (Background & Lock-Screen Playback)
   // ==========================================
   function activateIosPlaybackSession() {
     try {
@@ -61,7 +67,7 @@
   });
 
   // ==========================================
-  // 2. YOUTUBE FALLBACK ENGINE
+  // 2. YOUTUBE IFRAME FALLBACK ENGINE
   // ==========================================
   function loadYoutubeSdk() {
     return new Promise((resolve) => {
@@ -142,7 +148,7 @@
     t.textContent = msg;
     t.classList.remove('opacity-0');
     clearTimeout(t._timer);
-    t._timer = setTimeout(() => t.classList.add('opacity-0'), 2800);
+    t._timer = setTimeout(() => t.classList.add('opacity-0'), 3000);
   }
 
   function formatTime(sec) {
@@ -381,14 +387,16 @@
       syncStageVisibility();
 
       if (track.isLocal || (track.source === 'saavn' && track.streamUrl)) {
-        badgeEl.textContent = track.isLocal ? 'LOSSLESS • LOCAL' : '320KBPS AAC';
+        badgeEl.textContent = track.isLocal ? 'LOSSLESS • LOCAL' : '320KBPS AAC • LOCK-SCREEN';
         audio.src = track.isLocal ? track.localUrl : track.streamUrl;
         await audio.play();
       } else {
-        // Assign same-origin /api/yt-stream synchronously inside the user tap gesture!
-        badgeEl.textContent = 'YT M4A • LOCK-SCREEN';
+        badgeEl.textContent = 'EXTRACTING M4A...';
         audio.src = getYoutubeProxyStreamUrl(track.id);
         await audio.play();
+        if (attemptId === state.playAttemptId && state.activeEngine === 'audio') {
+          badgeEl.textContent = 'YT M4A • LOCK-SCREEN';
+        }
       }
 
       if (attemptId !== state.playAttemptId) return;
@@ -501,6 +509,10 @@
     if (state.activeEngine === 'audio') {
       state.isPlaying = true;
       updatePlayStateUI();
+      const track = state.queue[state.currentIndex];
+      if (track?.source === 'youtube') {
+        document.getElementById('audio-badge').textContent = 'YT M4A • LOCK-SCREEN';
+      }
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
       syncMediaSessionPosition();
     }
@@ -554,7 +566,7 @@
   }
 
   // ==========================================
-  // 6. FLOATING PICTURE-IN-PICTURE (Desktop / Android)
+  // 6. FLOATING PICTURE-IN-PICTURE (iOS WebKit + Desktop/Android)
   // ==========================================
   function renderPipFrame() {
     if (!state.pipCanvas) return;
@@ -619,16 +631,22 @@
   function cleanupPip() {
     clearInterval(state.pipInterval);
     state.pipInterval = null;
+    pipVideo.pause();
     pipVideo.classList.add('hidden');
   }
 
-  function toggleFloatingPiP() {
-    const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    if (isIos) {
-      showToast('On iPhone, lock your screen or switch apps—playback continues in Dynamic Island & Control Center');
+  async function toggleFloatingPiP() {
+    if (state.activeEngine === 'youtube') {
+      showToast('PiP works with Official Music & YT M4A audio tracks');
       return;
     }
 
+    // Exit if already active (WebKit iOS or Standard)
+    if (pipVideo.webkitPresentationMode === 'picture-in-picture') {
+      pipVideo.webkitSetPresentationMode('inline');
+      cleanupPip();
+      return;
+    }
     if (document.pictureInPictureElement) {
       document.exitPictureInPicture().catch(() => {});
       cleanupPip();
@@ -650,18 +668,34 @@
     pipVideo.classList.remove('hidden');
     clearInterval(state.pipInterval);
     state.pipInterval = setInterval(renderPipFrame, 250);
-    pipVideo.play().then(() => {
+
+    try {
+      await pipVideo.play();
+      if (
+        pipVideo.webkitSupportsPresentationMode &&
+        pipVideo.webkitSupportsPresentationMode('picture-in-picture') &&
+        typeof pipVideo.webkitSetPresentationMode === 'function'
+      ) {
+        pipVideo.webkitSetPresentationMode('picture-in-picture');
+        return;
+      }
       if (document.pictureInPictureEnabled && pipVideo.requestPictureInPicture) {
-        return pipVideo.requestPictureInPicture();
+        await pipVideo.requestPictureInPicture();
+        return;
       }
       throw new Error('PiP unavailable');
-    }).catch(() => {
+    } catch (_) {
       cleanupPip();
-      showToast('Floating PiP is not supported in this browser');
-    });
+      showToast('Floating PiP is not supported in this view');
+    }
   }
 
   pipVideo.addEventListener('leavepictureinpicture', cleanupPip);
+  pipVideo.addEventListener('webkitpresentationmodechanged', () => {
+    if (pipVideo.webkitPresentationMode !== 'picture-in-picture') {
+      cleanupPip();
+    }
+  });
 
   // ==========================================
   // 7. FLUID MESH COLOR & COVER HELPERS
@@ -1229,7 +1263,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js?v=15').catch(() => {});
+    navigator.serviceWorker.register('/sw.js?v=16').catch(() => {});
   }
   initTopPicks();
   renderHomeRecent();
