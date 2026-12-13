@@ -20,33 +20,124 @@ window.ByteAPI = (() => {
     return txt.value;
   }
 
-  // Immediately upgrade low-res thumbnails to 500px / HQ
+  // Upgrade raw Saavn or YouTube URLs immediately
   function upgradeRawCover(url) {
     if (!url) return FALLBACK_COVER;
     if (url.includes('saavncdn.com') || url.includes('jiosaavn.com')) {
-      return url.replace(/-\d+x\d+\./, '-500x500.').replace(/_\d+x\d+\./, '_500x500.');
+      return url.replace(/\d+x\d+/g, '500x500');
     }
-    if (url.includes('ytimg.com')) {
-      return url.replace('/default.jpg', '/hqdefault.jpg').replace('/mqdefault.jpg', '/hqdefault.jpg');
+    const ytMatch = url.match(/\/vi\/([a-zA-Z0-9_-]{11})\//);
+    if (ytMatch) {
+      return `https://i.ytimg.com/vi/${ytMatch[1]}/hqdefault.jpg`;
     }
     return url;
   }
 
-  // Fetch true 1000x1000 Apple Music square cover via iTunes Search API
-  async function fetchHdArtwork(title, artist, currentCover) {
-    try {
-      const cleanTitle = title.replace(/\(.*?\)|\[.*?\]|feat\..*|ft\..*/gi, '').trim();
-      const primaryArtist = artist.split(',')[0].trim();
-      const term = `${cleanTitle} ${primaryArtist}`.trim();
-      const res = await fetchJsonTimeout(
-        `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=3`,
-        4500
-      );
-      const hit = (res?.results || []).find(r => r.artworkUrl100);
-      if (hit?.artworkUrl100) {
-        return hit.artworkUrl100.replace(/\d+x\d+bb/, '1000x1000bb');
+  // Verify an image URL loads and is genuinely high-resolution (>= 400px wide)
+  function verifyHdImage(url) {
+    return new Promise((resolve) => {
+      if (!url) return resolve(null);
+      const img = new Image();
+      const timer = setTimeout(() => resolve(null), 4000);
+      img.onload = () => {
+        clearTimeout(timer);
+        resolve(img.naturalWidth >= 400 ? url : null);
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        resolve(null);
+      };
+      img.src = url;
+    });
+  }
+
+  // Clean YouTube noise ("Official Video", "VEVO", duplicate artist names)
+  function buildCleanQuery(title, artist) {
+    let cleanTitle = (title || '')
+      .replace(/\(.*?\)|\[.*?\]|【.*?】/g, '')
+      .replace(/\b(official\s*(music\s*)?video|official\s*audio|lyric(s)?\s*video|visualizer|mv|hd|4k|hq|full\s*song)\b/gi, '')
+      .replace(/\b(feat\.?|ft\.?)\s+.*/gi, '')
+      .trim();
+
+    let cleanArtist = (artist || '')
+      .split(',')[0]
+      .replace(/VEVO$/i, '')
+      .replace(/\s*-\s*Topic$/i, '')
+      .trim();
+
+    // If YouTube title is "Artist - Song Title", avoid duplicating artist name
+    if (cleanTitle.includes(' - ')) {
+      const parts = cleanTitle.split(' - ').map(s => s.trim()).filter(Boolean);
+      if (parts.length >= 2) {
+        cleanArtist = parts[0];
+        cleanTitle = parts[1];
       }
-    } catch (_) {}
+    }
+
+    return { cleanTitle, cleanArtist };
+  }
+
+  // CORS-free JSONP lookup on Deezer for crisp 1000x1000 square cover_xl
+  function fetchDeezerHdCover(query) {
+    return new Promise((resolve) => {
+      const cbName = `dz_cb_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+      const script = document.createElement('script');
+      const cleanup = () => {
+        delete window[cbName];
+        if (script.parentNode) script.parentNode.removeChild(script);
+      };
+      const timer = setTimeout(() => { cleanup(); resolve(null); }, 4000);
+
+      window[cbName] = (res) => {
+        clearTimeout(timer);
+        cleanup();
+        const hit = (res?.data || []).find(item => item?.album?.cover_xl);
+        resolve(hit ? hit.album.cover_xl : null);
+      };
+
+      script.onerror = () => { clearTimeout(timer); cleanup(); resolve(null); };
+      script.src = `https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=3&output=jsonp&callback=${cbName}`;
+      document.body.appendChild(script);
+    });
+  }
+
+  // Multi-source 1200x1200 / 1000x1000 HD Cover Resolver
+  async function fetchHdArtwork(title, artist, currentCover) {
+    const { cleanTitle, cleanArtist } = buildCleanQuery(title, artist);
+    const fullTerm = `${cleanTitle} ${cleanArtist}`.trim();
+
+    // 1. iTunes Search API -> 1200x1200 square HD artwork
+    for (const term of [fullTerm, cleanTitle]) {
+      if (!term) continue;
+      try {
+        const res = await fetchJsonTimeout(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=3`,
+          4000
+        );
+        const hit = (res?.results || []).find(r => r.artworkUrl100);
+        if (hit?.artworkUrl100) {
+          const hdUrl = hit.artworkUrl100.replace(/\d+x\d+bb/, '1200x1200bb');
+          const valid = await verifyHdImage(hdUrl);
+          if (valid) return valid;
+        }
+      } catch (_) {}
+    }
+
+    // 2. Deezer Catalog -> 1000x1000 square cover_xl
+    const dzUrl = await fetchDeezerHdCover(fullTerm || cleanTitle);
+    if (dzUrl) {
+      const validDz = await verifyHdImage(dzUrl);
+      if (validDz) return validDz;
+    }
+
+    // 3. Direct YouTube 1280x720 maxresdefault if video ID is present
+    const ytMatch = (currentCover || '').match(/\/vi\/([a-zA-Z0-9_-]{11})\//);
+    if (ytMatch) {
+      const maxRes = `https://i.ytimg.com/vi/${ytMatch[1]}/maxresdefault.jpg`;
+      const validYt = await verifyHdImage(maxRes);
+      if (validYt) return validYt;
+    }
+
     return upgradeRawCover(currentCover);
   }
 
@@ -103,16 +194,19 @@ window.ByteAPI = (() => {
     for (const base of PIPED_SEARCH_NODES) {
       try {
         const data = await fetchJsonTimeout(`${base}/search?q=${encodeURIComponent(query)}&filter=music_songs`, 4500);
-        const items = (data?.items || []).filter(i => i.url && i.title).map(item => ({
-          id: item.url.replace('/watch?v=', ''),
-          source: 'youtube',
-          title: item.title,
-          artist: (item.uploaderName || 'Unknown Artist').replace(' - Topic', ''),
-          cover: upgradeRawCover(item.thumbnail),
-          streamUrl: null,
-          duration: item.duration || 0,
-          isLocal: false
-        }));
+        const items = (data?.items || []).filter(i => i.url && i.title).map(item => {
+          const vid = item.url.replace('/watch?v=', '');
+          return {
+            id: vid,
+            source: 'youtube',
+            title: item.title,
+            artist: (item.uploaderName || 'Unknown Artist').replace(' - Topic', ''),
+            cover: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+            streamUrl: null,
+            duration: item.duration || 0,
+            isLocal: false
+          };
+        });
         if (items.length) return items;
       } catch (_) {}
     }
@@ -149,9 +243,8 @@ window.ByteAPI = (() => {
   }
 
   async function fetchLyrics(title, artist) {
-    const cleanTitle = title.replace(/\(.*?\)|\[.*?\]/g, '').trim();
-    const primaryArtist = artist.split(',')[0].trim();
-    const url = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(primaryArtist)}`;
+    const { cleanTitle, cleanArtist } = buildCleanQuery(title, artist);
+    const url = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(cleanArtist)}`;
     const data = await fetchJsonTimeout(url, 5000);
     if (data.syncedLyrics) {
       return { type: 'synced', lines: parseLRC(data.syncedLyrics) };
