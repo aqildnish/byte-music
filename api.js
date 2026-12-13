@@ -17,7 +17,13 @@ window.ByteAPI = (() => {
 
   const SAAVN_ENDPOINTS = [
     'https://saavn.sumit.co/api/search/songs',
-    'https://jiosaavn-api-privatecvc2.vercel.app/search/songs'
+    'https://jiosaavn-api-privatecvc2.vercel.app/search/songs',
+    'https://saavn-api-sigma.vercel.app/api/search/songs'
+  ];
+
+  const AUDIUS_HOSTS = [
+    'https://discoveryprovider.audius.co',
+    'https://discoveryprovider2.audius.co'
   ];
 
   const PIPED_INSTANCES = [
@@ -43,13 +49,23 @@ window.ByteAPI = (() => {
     return toHttps(url).replace(/\/\d+x\d+bb\./, '/1200x1200bb.');
   }
 
+  async function fetchWithTimeout(url, ms = 9000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ms);
+    try {
+      return await fetch(url, { signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // ==========================================
   // 1. HD ARTWORK UPGRADER (1200x1200 iTunes)
   // ==========================================
   async function fetchHdArtwork(title, artist, fallbackUrl) {
     try {
       const q = encodeURIComponent(`${title} ${artist}`.trim());
-      const res = await fetch(`https://itunes.apple.com/search?term=${q}&entity=song&limit=3`);
+      const res = await fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&entity=song&limit=3`, 6000);
       if (!res.ok) return fallbackUrl;
       const data = await res.json();
       const hit = data.results?.[0];
@@ -71,7 +87,7 @@ window.ByteAPI = (() => {
 
     for (const feed of feeds) {
       try {
-        const res = await fetch(feed.url);
+        const res = await fetchWithTimeout(feed.url, 7000);
         if (!res.ok) continue;
         const data = await res.json();
         const entries = data?.feed?.entry || [];
@@ -119,12 +135,7 @@ window.ByteAPI = (() => {
   async function searchSaavn(query) {
     for (const base of SAAVN_ENDPOINTS) {
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 5500);
-        const res = await fetch(`${base}?query=${encodeURIComponent(query)}&page=0&limit=15`, {
-          signal: controller.signal
-        });
-        clearTimeout(timer);
+        const res = await fetchWithTimeout(`${base}?query=${encodeURIComponent(query)}&page=0&limit=15`, 9000);
         if (!res.ok) continue;
 
         const json = await res.json();
@@ -156,39 +167,39 @@ window.ByteAPI = (() => {
   }
 
   async function searchAudius(query) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4500);
-      const res = await fetch(
-        `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=ByteMusic`,
-        { signal: controller.signal }
-      );
-      clearTimeout(timer);
-      if (!res.ok) return [];
+    for (const host of AUDIUS_HOSTS) {
+      try {
+        const res = await fetchWithTimeout(
+          `${host}/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=ByteMusic`,
+          8000
+        );
+        if (!res.ok) continue;
 
-      const json = await res.json();
-      const items = json?.data || [];
-      return items
-        .filter((t) => t.id && t.is_streamable !== false)
-        .slice(0, 12)
-        .map((t) => ({
-          id: `audius-${t.id}`,
-          source: 'saavn',
-          title: t.title || 'Unknown Title',
-          artist: t.user?.name || 'Audius Artist',
-          cover: toHttps(t.artwork?.['480x480'] || t.artwork?.['150x150']) || FALLBACK_COVER,
-          duration: Number(t.duration || 0),
-          streamUrl: `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(t.id)}/stream?app_name=ByteMusic`
-        }));
-    } catch (_) {
-      return [];
+        const json = await res.json();
+        const items = json?.data || [];
+        const tracks = items
+          .filter((t) => t.id && t.is_streamable !== false)
+          .slice(0, 12)
+          .map((t) => ({
+            id: `audius-${t.id}`,
+            source: 'saavn',
+            title: t.title || 'Unknown Title',
+            artist: t.user?.name || 'Audius Artist',
+            cover: toHttps(t.artwork?.['480x480'] || t.artwork?.['150x150']) || FALLBACK_COVER,
+            duration: Number(t.duration || 0),
+            streamUrl: `${host}/v1/tracks/${encodeURIComponent(t.id)}/stream?app_name=ByteMusic`
+          }));
+
+        if (tracks.length) return tracks;
+      } catch (_) {}
     }
+    return [];
   }
 
   async function searchYoutubeFallback(query) {
     for (const host of PIPED_INSTANCES) {
       try {
-        const res = await fetch(`${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`);
+        const res = await fetchWithTimeout(`${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`, 6000);
         if (!res.ok) continue;
         const data = await res.json();
         const items = (data.items || []).filter((i) => i.url?.includes('/watch?v='));
@@ -260,7 +271,7 @@ window.ByteAPI = (() => {
     if (duration > 0) params.set('duration', Math.round(duration));
 
     try {
-      const res = await fetch(`https://lrclib.net/api/get?${params.toString()}`);
+      const res = await fetchWithTimeout(`https://lrclib.net/api/get?${params.toString()}`, 6000);
       if (res.ok) {
         const data = await res.json();
         if (data.syncedLyrics) return { type: 'synced', lines: parseLRC(data.syncedLyrics) };
@@ -278,7 +289,7 @@ window.ByteAPI = (() => {
 
   async function searchLyricsCandidates(query) {
     try {
-      const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`);
+      const res = await fetchWithTimeout(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`, 6000);
       if (!res.ok) return [];
       const list = await res.json();
       return (list || []).slice(0, 15).map((item) => ({
