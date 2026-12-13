@@ -9,14 +9,13 @@
   <meta name="apple-mobile-web-app-title" content="ByteMusic" />
   <title>ByteMusic</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="style.css?v=8" />
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="h-[100dvh] w-screen flex flex-col relative bg-black text-white">
 
-  <!-- Primary Native Audio, PiP Canvas Video Host & YouTube Fallback Host -->
-  <audio id="audio-player" preload="auto" playsinline></audio>
-  <video id="pip-video" class="fixed -left-10 -top-10 w-1 h-1 opacity-0 pointer-events-none" muted playsinline></video>
+  <!-- Primary Native Audio (AirPlay & Lock-Screen Ready) & Lazy YouTube Host -->
+  <audio id="audio-player" preload="auto" playsinline x-webkit-airplay="allow"></audio>
   <div class="fixed -left-10 -top-10 w-1 h-1 opacity-0 pointer-events-none overflow-hidden">
     <div id="yt-player-host"></div>
   </div>
@@ -33,14 +32,13 @@
         </button>
       </div>
 
-      <!-- Dynamic Top Picks for You (Live Trending + HD Covers) -->
+      <!-- Dynamic Top Picks for You -->
       <div class="space-y-3">
         <div class="flex items-center justify-between">
           <h2 class="text-xl font-bold tracking-tight">Top Picks for You</h2>
           <span class="text-[11px] font-semibold text-[#fa243c] uppercase tracking-wider">Live Charts</span>
         </div>
         <div id="home-picks-list" class="flex gap-3.5 overflow-x-auto no-scrollbar -mx-5 px-5">
-          <!-- Skeleton placeholders replaced automatically by live trending covers -->
           <div class="flex-shrink-0 w-64 h-72 rounded-2xl bg-zinc-900 animate-pulse border border-white/10"></div>
           <div class="flex-shrink-0 w-64 h-72 rounded-2xl bg-zinc-900 animate-pulse border border-white/10"></div>
         </div>
@@ -166,7 +164,7 @@
 
   </main>
 
-  <!-- FLOATING GLASS MINI-PLAYER (Swipe Left/Right = Skip, Swipe Up/Tap = Expand) -->
+  <!-- FLOATING GLASS MINI-PLAYER -->
   <div id="mini-player" class="hidden fixed left-2.5 right-2.5 z-20 rounded-[14px] bg-zinc-800/85 backdrop-blur-2xl border border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.65)] overflow-hidden transition-transform duration-200" style="bottom: calc(var(--safe-bottom) + 56px);">
     <div class="flex items-center justify-between px-2.5 py-2 gap-2.5">
       <div id="mini-tap-area" class="flex items-center gap-3 flex-1 min-w-0 cursor-pointer">
@@ -242,10 +240,11 @@
     <!-- CENTER STAGE: ARTWORK | SYNCED LYRICS | PLAYING NEXT QUEUE -->
     <div class="relative z-10 flex-1 flex flex-col justify-center overflow-hidden my-2">
       
-      <!-- 1. ARTWORK VIEW -->
+      <!-- 1. ARTWORK VIEW (Also houses the visible on-screen PiP video stream for iOS WebKit) -->
       <div id="stage-art" class="flex flex-col items-center justify-center h-full">
-        <div id="sheet-art-box" class="paused w-full max-w-[325px] aspect-square rounded-[20px] overflow-hidden bg-zinc-900 border border-white/10">
+        <div id="sheet-art-box" class="paused relative w-full max-w-[325px] aspect-square rounded-[20px] overflow-hidden bg-zinc-900 border border-white/10">
           <img id="sheet-cover" src="" alt="" class="w-full h-full object-cover" />
+          <video id="pip-video" class="hidden absolute inset-0 w-full h-full object-cover rounded-[20px]" playsinline></video>
         </div>
       </div>
 
@@ -378,7 +377,7 @@
           <option value="hybrid">Hybrid (320kbps AAC + YouTube Fallback)</option>
           <option value="youtube">YouTube Official Player Only</option>
         </select>
-        <p class="text-[11px] text-zinc-500">Hybrid gives 320kbps ad-free AAC with background lock-screen controls, and falls back to YouTube for rare songs.</p>
+        <p class="text-[11px] text-zinc-500">Hybrid gives 320kbps ad-free AAC with iOS lock-screen controls, and falls back to YouTube for rare songs.</p>
       </div>
     </div>
   </div>
@@ -387,8 +386,8 @@
   <div id="toast" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-900/95 backdrop-blur-xl border border-white/15 text-xs font-semibold text-white shadow-xl opacity-0 pointer-events-none transition-opacity duration-300"></div>
 
   <!-- Modular Scripts -->
-  <script src="api.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="api.js?v=8"></script>
+  <script src="app.js?v=8"></script>
   <script src="https://www.youtube.com/iframe_api"></script>
 </body>
 </html>
