@@ -6,8 +6,8 @@ export default {
       return handleYtSearch(request, env, ctx);
     }
 
-    if (url.pathname === '/api/yt-audio') {
-      return handleYtAudio(request, ctx);
+    if (url.pathname === '/api/yt-stream') {
+      return handleYtStream(request, ctx);
     }
 
     return env.ASSETS.fetch(request);
@@ -15,140 +15,195 @@ export default {
 };
 
 // ==========================================
-// 1. YOUTUBE AUDIO STREAM RESOLVER (M4A / AAC for iOS Lock-Screen)
+// 1. SAME-ORIGIN YOUTUBE M4A STREAM PROXY (Solves IP Lock & iOS Lock-Screen)
 // ==========================================
-async function handleYtAudio(request, ctx) {
+async function handleYtStream(request, ctx) {
   const url = new URL(request.url);
   const videoId = (url.searchParams.get('id') || '').trim();
 
-  const corsHeaders = {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*'
-  };
-
   if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
-    return new Response(JSON.stringify({ streamUrl: '' }), { status: 400, headers: corsHeaders });
+    return new Response('Invalid video ID', { status: 400 });
   }
 
-  const cacheKey = new Request(url.toString(), { method: 'GET' });
+  let streamInfo = await resolveDirectM4aUrl(videoId, ctx, false);
+  if (!streamInfo?.url) {
+    return new Response(JSON.stringify({ error: 'Stream unavailable' }), {
+      status: 502,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+    });
+  }
+
+  const rangeHeader = request.headers.get('Range') || 'bytes=0-';
+
+  let upstream = await fetchUpstreamAudio(streamInfo.url, rangeHeader);
+
+  // If cached URL expired (403/410), purge cache and resolve a fresh stream once
+  if (upstream.status === 403 || upstream.status === 410) {
+    streamInfo = await resolveDirectM4aUrl(videoId, ctx, true);
+    if (streamInfo?.url) {
+      upstream = await fetchUpstreamAudio(streamInfo.url, rangeHeader);
+    }
+  }
+
+  if (!upstream.ok && upstream.status !== 206) {
+    return new Response(JSON.stringify({ error: `Upstream ${upstream.status}` }), {
+      status: 502,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+    });
+  }
+
+  const headers = new Headers();
+  headers.set('Content-Type', upstream.headers.get('Content-Type') || 'audio/mp4');
+  headers.set('Accept-Ranges', 'bytes');
+  headers.set('Cache-Control', 'no-store');
+  headers.set('Access-Control-Allow-Origin', '*');
+
+  const contentLength = upstream.headers.get('Content-Length');
+  const contentRange = upstream.headers.get('Content-Range');
+  if (contentLength) headers.set('Content-Length', contentLength);
+  if (contentRange) headers.set('Content-Range', contentRange);
+
+  return new Response(upstream.body, {
+    status: upstream.status,
+    headers
+  });
+}
+
+function fetchUpstreamAudio(targetUrl, rangeHeader) {
+  return fetch(targetUrl, {
+    headers: {
+      Range: rangeHeader,
+      'User-Agent': 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L) gzip'
+    }
+  });
+}
+
+async function resolveDirectM4aUrl(videoId, ctx, forceRefresh = false) {
+  const cacheKey = new Request(`https://bytemusic-stream-cache.internal/v1/${videoId}`, {
+    method: 'GET'
+  });
   const cache = caches.default;
-  const cached = await cache.match(cacheKey);
-  if (cached) return cached;
 
-  let streamUrl = '';
-
-  // Source A: Piped Proxied M4A Streams (IP-independent & Range-request friendly)
-  const pipedHosts = [
-    'https://pipedapi.kavin.rocks',
-    'https://pipedapi.tokhmi.xyz',
-    'https://pipedapi.moomoo.me',
-    'https://api.piped.private.coffee'
-  ];
-
-  for (const host of pipedHosts) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4500);
-      const res = await fetch(`${host}/streams/${videoId}`, { signal: controller.signal });
-      clearTimeout(timer);
-      if (!res.ok) continue;
-
-      const data = await res.json();
-      const m4aStreams = (data.audioStreams || [])
-        .filter((s) => s.url && (s.mimeType?.includes('audio/mp4') || s.format === 'M4A'))
-        .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-
-      if (m4aStreams[0]?.url) {
-        streamUrl = m4aStreams[0].url;
-        break;
-      }
-    } catch (_) {}
-  }
-
-  // Source B: Invidious M4A Adaptive Formats
-  if (!streamUrl) {
-    const invidiousHosts = [
-      'https://inv.nadeko.net',
-      'https://invidious.nerdvpn.de',
-      'https://iv.datura.network'
-    ];
-
-    for (const host of invidiousHosts) {
+  if (!forceRefresh) {
+    const cached = await cache.match(cacheKey);
+    if (cached) {
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 4500);
-        const res = await fetch(`${host}/api/v1/videos/${videoId}`, { signal: controller.signal });
-        clearTimeout(timer);
-        if (!res.ok) continue;
-
-        const data = await res.json();
-        const m4aFormats = (data.adaptiveFormats || [])
-          .filter((f) => f.url && f.type?.includes('audio/mp4'))
-          .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-
-        if (m4aFormats[0]?.url) {
-          streamUrl = m4aFormats[0].url;
-          break;
-        }
+        const data = await cached.json();
+        if (data?.url) return data;
       } catch (_) {}
     }
   }
 
-  // Source C: YouTube InnerTube iOS Client M4A (itag 140)
-  if (!streamUrl) {
+  // Race fast InnerTube clients in parallel (~1s resolution)
+  let resolved = null;
+  try {
+    resolved = await Promise.any([
+      fetchInnerTubeM4a(videoId, 'ANDROID_VR'),
+      fetchInnerTubeM4a(videoId, 'IOS')
+    ]);
+  } catch (_) {}
+
+  // Fast backup race across Piped mirrors if InnerTube is blocked on this edge node
+  if (!resolved?.url) {
+    const pipedHosts = [
+      'https://pipedapi.kavin.rocks',
+      'https://api.piped.private.coffee',
+      'https://pipedapi.tokhmi.xyz'
+    ];
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4500);
-      const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': 'com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X)'
-        },
-        body: JSON.stringify({
-          context: {
-            client: {
-              clientName: 'IOS',
-              clientVersion: '19.29.1',
-              deviceMake: 'Apple',
-              deviceModel: 'iPhone16,2',
-              hl: 'en',
-              gl: 'US'
-            }
-          },
-          videoId
-        })
-      });
-      clearTimeout(timer);
-
-      if (res.ok) {
-        const data = await res.json();
-        const formats = data?.streamingData?.adaptiveFormats || [];
-        const m4a = formats
-          .filter((f) => f.url && f.mimeType?.includes('audio/mp4'))
-          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-
-        if (m4a[0]?.url) {
-          streamUrl = m4a[0].url;
-        }
-      }
+      resolved = await Promise.any(pipedHosts.map((h) => fetchPipedM4a(h, videoId)));
     } catch (_) {}
   }
 
-  const response = new Response(JSON.stringify({ streamUrl }), {
-    status: 200,
-    headers: {
-      ...corsHeaders,
-      'Cache-Control': streamUrl ? 'public, max-age=1800, s-maxage=3600' : 'no-store'
-    }
-  });
-
-  if (streamUrl && ctx?.waitUntil) {
-    ctx.waitUntil(cache.put(cacheKey, response.clone()));
+  if (resolved?.url && ctx?.waitUntil) {
+    const cacheResp = new Response(JSON.stringify(resolved), {
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'public, max-age=5400'
+      }
+    });
+    ctx.waitUntil(cache.put(cacheKey, cacheResp));
   }
 
-  return response;
+  return resolved;
+}
+
+async function fetchInnerTubeM4a(videoId, clientType) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
+
+  const clientConfigs = {
+    ANDROID_VR: {
+      userAgent:
+        'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+      client: {
+        clientName: 'ANDROID_VR',
+        clientVersion: '1.60.19',
+        deviceMake: 'Oculus',
+        deviceModel: 'Quest 3',
+        osName: 'Android',
+        osVersion: '12L',
+        hl: 'en',
+        gl: 'US'
+      }
+    },
+    IOS: {
+      userAgent: 'com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1 like Mac OS X)',
+      client: {
+        clientName: 'IOS',
+        clientVersion: '19.45.4',
+        deviceMake: 'Apple',
+        deviceModel: 'iPhone16,2',
+        hl: 'en',
+        gl: 'US'
+      }
+    }
+  };
+
+  const cfg = clientConfigs[clientType];
+  try {
+    const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': cfg.userAgent
+      },
+      body: JSON.stringify({
+        context: { client: cfg.client },
+        videoId
+      })
+    });
+    if (!res.ok) throw new Error('InnerTube HTTP error');
+
+    const data = await res.json();
+    const formats = data?.streamingData?.adaptiveFormats || [];
+    const m4a = formats
+      .filter((f) => f.url && f.mimeType?.includes('audio/mp4'))
+      .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+
+    if (!m4a[0]?.url) throw new Error('No M4A format');
+    return { url: m4a[0].url };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchPipedM4a(host, videoId) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const res = await fetch(`${host}/streams/${videoId}`, { signal: controller.signal });
+    if (!res.ok) throw new Error('Piped HTTP error');
+    const data = await res.json();
+    const m4a = (data.audioStreams || [])
+      .filter((s) => s.url && (s.mimeType?.includes('audio/mp4') || s.format === 'M4A'))
+      .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+    if (!m4a[0]?.url) throw new Error('No Piped M4A');
+    return { url: m4a[0].url };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // ==========================================
