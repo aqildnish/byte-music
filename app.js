@@ -28,7 +28,6 @@
     recent: JSON.parse(localStorage.getItem('bytemusic_recent') || '[]'),
     topPicks: JSON.parse(localStorage.getItem('bytemusic_top_picks') || '[]'),
     localTracks: [],
-    audioCtx: null,
     pipCanvas: null,
     pipImg: null,
     pipImgClean: false,
@@ -39,28 +38,7 @@
   const pipVideo = document.getElementById('pip-video');
 
   // ==========================================
-  // 1. iOS PWA AUDIO SESSION UNLOCK (Locks AVAudioSession to "Playback")
-  // ==========================================
-  function unlockIosAudioSession() {
-    try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      if (!state.audioCtx) state.audioCtx = new Ctx();
-      if (state.audioCtx.state === 'suspended') state.audioCtx.resume();
-      const buf = state.audioCtx.createBuffer(1, 1, 22050);
-      const src = state.audioCtx.createBufferSource();
-      src.buffer = buf;
-      src.connect(state.audioCtx.destination);
-      src.start(0);
-    } catch (_) {}
-  }
-
-  ['touchstart', 'click'].forEach(evt => {
-    document.addEventListener(evt, unlockIosAudioSession, { once: true, passive: true });
-  });
-
-  // ==========================================
-  // 2. LAZY YOUTUBE FALLBACK PLAYER (Only loads when needed)
+  // 1. LAZY YOUTUBE FALLBACK PLAYER
   // ==========================================
   function initYtPlayer() {
     if (state.ytPlayer || !window.YT?.Player) return;
@@ -96,14 +74,14 @@
   }
 
   // ==========================================
-  // 3. HELPERS & DYNAMIC TOP PICKS
+  // 2. HELPERS & DYNAMIC TOP PICKS
   // ==========================================
   function showToast(msg) {
     const t = document.getElementById('toast');
     t.textContent = msg;
     t.classList.remove('opacity-0');
     clearTimeout(t._timer);
-    t._timer = setTimeout(() => t.classList.add('opacity-0'), 2400);
+    t._timer = setTimeout(() => t.classList.add('opacity-0'), 2600);
   }
 
   function formatTime(sec) {
@@ -192,7 +170,7 @@
   }
 
   // ==========================================
-  // 4. PLAYBACK & CONTINUOUS iOS LOCK-SCREEN SESSION
+  // 3. PLAYBACK & LOCK-SCREEN MEDIA SESSION
   // ==========================================
   async function playTrackFromList(list, index) {
     state.queue = [...list];
@@ -204,10 +182,7 @@
     const track = state.queue[state.currentIndex];
     if (!track) return;
 
-    unlockIosAudioSession();
     stopYtProgressLoop();
-
-    // Register MediaSession synchronously BEFORE awaiting audio.play() so iOS keeps Lock-Screen controls bound
     setupMediaSession(track);
     updatePlayerUI(track);
     renderSheetQueue();
@@ -240,8 +215,6 @@
         }
         state.activeEngine = 'audio';
         badgeEl.textContent = track.isLocal ? 'LOSSLESS • LOCAL' : '320KBPS AAC • LOCK-SCREEN READY';
-
-        // Assign src directly without calling audio.pause() so iOS never drops the background audio session
         audio.src = track.isLocal ? track.localUrl : track.streamUrl;
         await audio.play();
       } else {
@@ -274,7 +247,6 @@
   function togglePlay() {
     const track = state.queue[state.currentIndex];
     if (!track) return;
-    unlockIosAudioSession();
     if (state.activeEngine === 'youtube' && state.ytReady) {
       if (state.isPlaying) state.ytPlayer.pauseVideo();
       else state.ytPlayer.playVideo();
@@ -327,7 +299,7 @@
     document.getElementById('time-remaining').textContent = `-${formatTime(dur ? dur - cur : 0)}`;
     syncLyricsHighlight(cur);
 
-    if ('mediaSession' in navigator && dur > 0 && cur <= dur) {
+    if ('mediaSession' in navigator && Number.isFinite(dur) && dur > 0 && cur >= 0 && cur <= dur) {
       try {
         navigator.mediaSession.setPositionState({
           duration: dur,
@@ -385,26 +357,19 @@
     navigator.mediaSession.setActionHandler('pause', togglePlay);
     navigator.mediaSession.setActionHandler('previoustrack', playPrev);
     navigator.mediaSession.setActionHandler('nexttrack', playNext);
-    navigator.mediaSession.setActionHandler('seekbackward', (d) => {
-      if (state.activeEngine === 'audio') audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10));
-    });
-    navigator.mediaSession.setActionHandler('seekforward', (d) => {
-      if (state.activeEngine === 'audio' && audio.duration) audio.currentTime = Math.min(audio.duration, audio.currentTime + (d.seekOffset || 10));
-    });
     navigator.mediaSession.setActionHandler('seekto', (d) => {
       if (d.seekTime != null && state.activeEngine === 'audio') audio.currentTime = d.seekTime;
     });
   }
 
   // ==========================================
-  // 5. iOS WEBKIT PICTURE-IN-PICTURE (Synchronous Gesture + Audio-Backed Stream)
+  // 4. FLOATING PICTURE-IN-PICTURE (PiP)
   // ==========================================
   function renderPipFrame() {
     if (!state.pipCanvas) return;
     const ctx = state.pipCanvas.getContext('2d');
     const w = 512, h = 512;
 
-    // Rich Apple Music gradient backdrop (never taints canvas even if image CORS fails)
     const bg = ctx.createLinearGradient(0, 0, w, h);
     bg.addColorStop(0, '#fa243c');
     bg.addColorStop(0.5, '#3b0764');
@@ -412,7 +377,6 @@
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // Draw CORS-safe cover art if available
     if (state.pipImgClean && state.pipImg && state.pipImg.complete && state.pipImg.naturalWidth > 0) {
       try {
         ctx.save();
@@ -468,7 +432,6 @@
   }
 
   function toggleFloatingPiP() {
-    // 1. Exit PiP if already active
     if (document.pictureInPictureElement) {
       document.exitPictureInPicture().catch(() => {});
       cleanupPip();
@@ -480,9 +443,7 @@
       return;
     }
 
-    // 2. Ensure Artwork stage is visible so iOS WebKit sees an on-screen <video>
     if (state.sheetMode !== 'art') setSheetMode('art');
-    unlockIosAudioSession();
 
     if (!state.pipCanvas) {
       state.pipCanvas = document.createElement('canvas');
@@ -492,29 +453,12 @@
     renderPipFrame();
 
     if (!pipVideo.srcObject && state.pipCanvas.captureStream) {
-      const stream = state.pipCanvas.captureStream(15);
-      // Attach silent AudioContext track so iOS WebKit recognizes this as a PiP-eligible media stream
-      if (state.audioCtx && state.audioCtx.createMediaStreamDestination) {
-        try {
-          const dest = state.audioCtx.createMediaStreamDestination();
-          const osc = state.audioCtx.createOscillator();
-          const gain = state.audioCtx.createGain();
-          gain.gain.value = 0;
-          osc.connect(gain);
-          gain.connect(dest);
-          osc.start();
-          const audioTrack = dest.stream.getAudioTracks()[0];
-          if (audioTrack) stream.addTrack(audioTrack);
-        } catch (_) {}
-      }
-      pipVideo.srcObject = stream;
+      pipVideo.srcObject = state.pipCanvas.captureStream(15);
     }
 
     pipVideo.classList.remove('hidden');
     clearInterval(state.pipInterval);
     state.pipInterval = setInterval(renderPipFrame, 250);
-
-    // Call play() WITHOUT await so the synchronous iOS user-gesture token is preserved!
     pipVideo.play().catch(() => {});
 
     const enterPip = () => {
@@ -522,15 +466,15 @@
         if (pipVideo.webkitSupportsPresentationMode && pipVideo.webkitSupportsPresentationMode('picture-in-picture')) {
           pipVideo.webkitSetPresentationMode('picture-in-picture');
           showToast('Floating PiP active');
-        } else if (pipVideo.requestPictureInPicture) {
+        } else if (document.pictureInPictureEnabled && pipVideo.requestPictureInPicture) {
           pipVideo.requestPictureInPicture().then(() => showToast('Floating PiP active')).catch(() => cleanupPip());
         } else {
           cleanupPip();
-          showToast('PiP not supported in this view—lock-screen audio is active');
+          showToast('Re-add to Home Screen (v9) to unlock iOS PiP');
         }
       } catch (_) {
         cleanupPip();
-        showToast('Lock-screen audio is active');
+        showToast('Re-add to Home Screen (v9) to unlock iOS PiP');
       }
     };
 
@@ -547,7 +491,7 @@
   });
 
   // ==========================================
-  // 6. FLUID MESH COLOR & COVER HELPERS
+  // 5. FLUID MESH COLOR & COVER HELPERS
   // ==========================================
   function applyCoverImages(coverUrl) {
     const src = coverUrl || FALLBACK_COVER;
@@ -600,7 +544,7 @@
   }
 
   // ==========================================
-  // 7. SYNCED LYRICS UI, OFFSET & MANUAL MATCH
+  // 6. SYNCED LYRICS UI, OFFSET & MANUAL MATCH
   // ==========================================
   function getTrackOffset(track) {
     if (!track) return 0;
@@ -751,7 +695,7 @@
   }
 
   // ==========================================
-  // 8. UI RENDERING & LISTS
+  // 7. UI RENDERING & LISTS
   // ==========================================
   function updatePlayerUI(track) {
     document.getElementById('mini-player').classList.remove('hidden');
@@ -893,7 +837,7 @@
   }
 
   // ==========================================
-  // 9. NAVIGATION, MINI-PLAYER GESTURES & EVENTS
+  // 8. NAVIGATION, MINI-PLAYER GESTURES & EVENTS
   // ==========================================
   function switchTab(tab) {
     document.querySelectorAll('.nav-btn').forEach(b => {
@@ -957,7 +901,6 @@
     showToast(`Loaded ${files.length} audio file(s)`);
   });
 
-  // Mini-Player Touch Gestures
   const sheet = document.getElementById('player-sheet');
   const miniPlayer = document.getElementById('mini-player');
   let miniStartX = 0, miniStartY = 0, miniDx = 0, miniDy = 0;
