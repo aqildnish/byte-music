@@ -2,6 +2,16 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
+    if (request.method === 'OPTIONS') {
+      return new Response(null, {
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+          'Access-Control-Allow-Headers': 'Range, Content-Type'
+        }
+      });
+    }
+
     if (url.pathname === '/api/yt-search') {
       return handleYtSearch(request, env, ctx);
     }
@@ -10,12 +20,19 @@ export default {
       return handleYtStream(request, ctx);
     }
 
+    if (url.pathname === '/api/yt-debug') {
+      return handleYtDebug(request);
+    }
+
     return env.ASSETS.fetch(request);
   }
 };
 
+const SAFARI_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15';
+
 // ==========================================
-// 1. SAME-ORIGIN YOUTUBE M4A STREAM PROXY (Solves IP Lock & iOS Lock-Screen)
+// 1. VERIFIED YOUTUBE M4A STREAM PROXY
 // ==========================================
 async function handleYtStream(request, ctx) {
   const url = new URL(request.url);
@@ -25,38 +42,81 @@ async function handleYtStream(request, ctx) {
     return new Response('Invalid video ID', { status: 400 });
   }
 
-  let streamInfo = await resolveDirectM4aUrl(videoId, ctx, false);
-  if (!streamInfo?.url) {
-    return new Response(JSON.stringify({ error: 'Stream unavailable' }), {
-      status: 502,
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
-    });
-  }
-
   const rangeHeader = request.headers.get('Range') || 'bytes=0-';
+  const cacheKey = new Request(`https://bytemusic-stream-cache.internal/v2/${videoId}`, {
+    method: 'GET'
+  });
+  const cache = caches.default;
 
-  let upstream = await fetchUpstreamAudio(streamInfo.url, rangeHeader);
-
-  // If cached URL expired (403/410), purge cache and resolve a fresh stream once
-  if (upstream.status === 403 || upstream.status === 410) {
-    streamInfo = await resolveDirectM4aUrl(videoId, ctx, true);
-    if (streamInfo?.url) {
-      upstream = await fetchUpstreamAudio(streamInfo.url, rangeHeader);
-    }
+  // 1. Try cached working stream URL first (fast path for scrubbing & chunked Range requests)
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    try {
+      const saved = await cached.json();
+      if (saved?.url) {
+        const hit = await fetchAndVerifyAudio(saved.url, rangeHeader, saved.ua || SAFARI_UA, saved.source || 'cache');
+        if (hit) {
+          return buildAudioProxyResponse(hit.response, rangeHeader, hit.source);
+        }
+      }
+    } catch (_) {}
   }
 
-  if (!upstream.ok && upstream.status !== 206) {
-    return new Response(JSON.stringify({ error: `Upstream ${upstream.status}` }), {
+  // 2. Race all extraction & proxy engines in parallel and keep the first one that actually streams audio bytes
+  const resolved = await raceAllAudioSources(videoId, rangeHeader);
+
+  if (!resolved) {
+    return new Response(JSON.stringify({ error: 'All M4A stream sources blocked or unavailable' }), {
       status: 502,
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*'
+      }
     });
   }
 
+  if (ctx?.waitUntil) {
+    const cacheResp = new Response(
+      JSON.stringify({ url: resolved.url, ua: resolved.ua, source: resolved.source }),
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'public, max-age=3600'
+        }
+      }
+    );
+    ctx.waitUntil(cache.put(cacheKey, cacheResp));
+  }
+
+  return buildAudioProxyResponse(resolved.response, rangeHeader, resolved.source);
+}
+
+async function buildAudioProxyResponse(upstream, rangeHeader, sourceTag) {
   const headers = new Headers();
-  headers.set('Content-Type', upstream.headers.get('Content-Type') || 'audio/mp4');
+  const rawType = upstream.headers.get('Content-Type') || 'audio/mp4';
+  headers.set('Content-Type', rawType.includes('video/mp4') ? 'audio/mp4' : rawType);
   headers.set('Accept-Ranges', 'bytes');
   headers.set('Cache-Control', 'no-store');
   headers.set('Access-Control-Allow-Origin', '*');
+  headers.set('X-Stream-Source', sourceTag);
+
+  // If iOS Safari sent a 2-byte metadata probe ("bytes=0-1") and upstream returned 200 instead of 206,
+  // synthesize a compliant 206 Partial Content response so Safari never aborts on metadata load.
+  if (upstream.status === 200 && rangeHeader === 'bytes=0-1') {
+    const totalLen = upstream.headers.get('Content-Length');
+    const reader = upstream.body?.getReader();
+    if (reader) {
+      const { value } = await reader.read();
+      reader.cancel().catch(() => {});
+      const slice = value ? value.slice(0, 2) : new Uint8Array(0);
+      headers.set('Content-Length', String(slice.byteLength));
+      if (totalLen) {
+        headers.set('Content-Range', `bytes 0-${Math.max(0, slice.byteLength - 1)}/${totalLen}`);
+      }
+      return new Response(slice, { status: 206, headers });
+    }
+  }
 
   const contentLength = upstream.headers.get('Content-Length');
   const contentRange = upstream.headers.get('Content-Range');
@@ -69,141 +129,217 @@ async function handleYtStream(request, ctx) {
   });
 }
 
-function fetchUpstreamAudio(targetUrl, rangeHeader) {
-  return fetch(targetUrl, {
-    headers: {
-      Range: rangeHeader,
-      'User-Agent': 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L) gzip'
-    }
-  });
-}
-
-async function resolveDirectM4aUrl(videoId, ctx, forceRefresh = false) {
-  const cacheKey = new Request(`https://bytemusic-stream-cache.internal/v1/${videoId}`, {
-    method: 'GET'
-  });
-  const cache = caches.default;
-
-  if (!forceRefresh) {
-    const cached = await cache.match(cacheKey);
-    if (cached) {
-      try {
-        const data = await cached.json();
-        if (data?.url) return data;
-      } catch (_) {}
-    }
-  }
-
-  // Race fast InnerTube clients in parallel (~1s resolution)
-  let resolved = null;
+async function fetchAndVerifyAudio(targetUrl, rangeHeader, userAgent, sourceName) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
   try {
-    resolved = await Promise.any([
-      fetchInnerTubeM4a(videoId, 'ANDROID_VR'),
-      fetchInnerTubeM4a(videoId, 'IOS')
-    ]);
-  } catch (_) {}
-
-  // Fast backup race across Piped mirrors if InnerTube is blocked on this edge node
-  if (!resolved?.url) {
-    const pipedHosts = [
-      'https://pipedapi.kavin.rocks',
-      'https://api.piped.private.coffee',
-      'https://pipedapi.tokhmi.xyz'
-    ];
-    try {
-      resolved = await Promise.any(pipedHosts.map((h) => fetchPipedM4a(h, videoId)));
-    } catch (_) {}
-  }
-
-  if (resolved?.url && ctx?.waitUntil) {
-    const cacheResp = new Response(JSON.stringify(resolved), {
+    const res = await fetch(targetUrl, {
+      signal: controller.signal,
       headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=5400'
+        Range: rangeHeader,
+        'User-Agent': userAgent
       }
     });
-    ctx.waitUntil(cache.put(cacheKey, cacheResp));
-  }
+    if (!res.ok && res.status !== 206) return null;
 
-  return resolved;
+    const ctype = (res.headers.get('Content-Type') || '').toLowerCase();
+    // Reject HTML error pages or JSON responses disguised as 200 OK
+    if (ctype.includes('text/html') || ctype.includes('application/json')) return null;
+
+    return { response: res, url: targetUrl, ua: userAgent, source: sourceName };
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-async function fetchInnerTubeM4a(videoId, clientType) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
+async function raceAllAudioSources(videoId, rangeHeader) {
+  const pipedHosts = [
+    'https://pipedapi.kavin.rocks',
+    'https://api.piped.private.coffee',
+    'https://pipedapi.tokhmi.xyz',
+    'https://pipedapi.adminforge.de',
+    'https://pipedapi.leptons.xyz',
+    'https://pipedapi.drgns.space'
+  ];
 
-  const clientConfigs = {
-    ANDROID_VR: {
-      userAgent:
-        'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+  const invidiousHosts = [
+    'https://inv.nadeko.net',
+    'https://invidious.nerdvpn.de',
+    'https://invidious.jing.rocks',
+    'https://iv.datura.network',
+    'https://invidious.privacyredirect.com'
+  ];
+
+  const tasks = [
+    resolveInnerTubeAndVerify(videoId, 'VISIONOS', rangeHeader),
+    resolveInnerTubeAndVerify(videoId, 'TVHTML5', rangeHeader),
+    ...pipedHosts.map((h) => resolvePipedAndVerify(h, videoId, rangeHeader)),
+    ...invidiousHosts.map((h) => resolveInvidiousAndVerify(h, videoId, rangeHeader))
+  ];
+
+  try {
+    return await Promise.any(
+      tasks.map((p) =>
+        p.then((res) => {
+          if (!res) throw new Error('Source failed');
+          return res;
+        })
+      )
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+async function resolveInnerTubeAndVerify(videoId, clientType, rangeHeader) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+
+  const configs = {
+    VISIONOS: {
+      clientId: '101',
+      clientVersion: '1.02',
+      userAgent: SAFARI_UA,
       client: {
-        clientName: 'ANDROID_VR',
-        clientVersion: '1.60.19',
-        deviceMake: 'Oculus',
-        deviceModel: 'Quest 3',
-        osName: 'Android',
-        osVersion: '12L',
+        clientName: 'VISIONOS',
+        clientVersion: '1.02',
+        deviceMake: 'Apple',
+        deviceModel: 'RealityDevice14,1',
+        osName: 'visionOS',
+        osVersion: '1.0',
         hl: 'en',
         gl: 'US'
       }
     },
-    IOS: {
-      userAgent: 'com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1 like Mac OS X)',
+    TVHTML5: {
+      clientId: '7',
+      clientVersion: '7.20250219.14.00',
+      userAgent:
+        'Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) 94.0.4606.31/7.0 TV Safari/537.36',
       client: {
-        clientName: 'IOS',
-        clientVersion: '19.45.4',
-        deviceMake: 'Apple',
-        deviceModel: 'iPhone16,2',
+        clientName: 'TVHTML5',
+        clientVersion: '7.20250219.14.00',
         hl: 'en',
         gl: 'US'
       }
     }
   };
 
-  const cfg = clientConfigs[clientType];
+  const cfg = configs[clientType];
   try {
     const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
       method: 'POST',
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
-        'User-Agent': cfg.userAgent
+        'User-Agent': cfg.userAgent,
+        'X-YouTube-Client-Name': cfg.clientId,
+        'X-YouTube-Client-Version': cfg.clientVersion
       },
       body: JSON.stringify({
         context: { client: cfg.client },
         videoId
       })
     });
-    if (!res.ok) throw new Error('InnerTube HTTP error');
+    if (!res.ok) return null;
 
     const data = await res.json();
-    const formats = data?.streamingData?.adaptiveFormats || [];
-    const m4a = formats
+    const adaptive = data?.streamingData?.adaptiveFormats || [];
+    const progressive = data?.streamingData?.formats || [];
+
+    // Prefer dedicated audio/mp4 (M4A), fallback to progressive mp4 (which contains AAC audio)
+    const m4a = adaptive
       .filter((f) => f.url && f.mimeType?.includes('audio/mp4'))
       .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+    const prog = progressive.filter((f) => f.url && f.mimeType?.includes('video/mp4'));
 
-    if (!m4a[0]?.url) throw new Error('No M4A format');
-    return { url: m4a[0].url };
+    const candidateUrl = m4a[0]?.url || prog[0]?.url;
+    if (!candidateUrl) return null;
+
+    return await fetchAndVerifyAudio(candidateUrl, rangeHeader, cfg.userAgent, `innertube-${clientType}`);
+  } catch (_) {
+    return null;
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function fetchPipedM4a(host, videoId) {
+async function resolvePipedAndVerify(host, videoId, rangeHeader) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3000);
+  const timer = setTimeout(() => controller.abort(), 3800);
   try {
-    const res = await fetch(`${host}/streams/${videoId}`, { signal: controller.signal });
-    if (!res.ok) throw new Error('Piped HTTP error');
+    const res = await fetch(`${host}/streams/${videoId}`, {
+      signal: controller.signal,
+      headers: { 'User-Agent': SAFARI_UA }
+    });
+    if (!res.ok) return null;
     const data = await res.json();
     const m4a = (data.audioStreams || [])
       .filter((s) => s.url && (s.mimeType?.includes('audio/mp4') || s.format === 'M4A'))
       .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-    if (!m4a[0]?.url) throw new Error('No Piped M4A');
-    return { url: m4a[0].url };
+
+    if (!m4a[0]?.url) return null;
+    return await fetchAndVerifyAudio(m4a[0].url, rangeHeader, SAFARI_UA, `piped:${new URL(host).hostname}`);
+  } catch (_) {
+    return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function resolveInvidiousAndVerify(host, videoId, rangeHeader) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3800);
+  try {
+    // Invidious local=true streams M4A (itag 140) through the Invidious server itself, bypassing googlevideo IP locks
+    const proxyM4aUrl = `${host}/latest_version?id=${encodeURIComponent(videoId)}&itag=140&local=true`;
+    const directProxyHit = await fetchAndVerifyAudio(
+      proxyM4aUrl,
+      rangeHeader,
+      SAFARI_UA,
+      `invidious-local:${new URL(host).hostname}`
+    );
+    if (directProxyHit) return directProxyHit;
+
+    const res = await fetch(`${host}/api/v1/videos/${videoId}?fields=adaptiveFormats`, {
+      signal: controller.signal,
+      headers: { 'User-Agent': SAFARI_UA }
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const m4a = (data.adaptiveFormats || [])
+      .filter((f) => f.url && (f.itag === 140 || f.type?.includes('audio/mp4')))
+      .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+
+    if (!m4a[0]?.url) return null;
+    const fullUrl = m4a[0].url.startsWith('/') ? `${host}${m4a[0].url}` : m4a[0].url;
+    return await fetchAndVerifyAudio(fullUrl, rangeHeader, SAFARI_UA, `invidious:${new URL(host).hostname}`);
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Diagnostic helper: visit /api/yt-debug?id=dQw4w9wgccc to inspect active stream source
+async function handleYtDebug(request) {
+  const url = new URL(request.url);
+  const videoId = (url.searchParams.get('id') || 'dQw4w9wgccc').trim();
+  const resolved = await raceAllAudioSources(videoId, 'bytes=0-1');
+  return new Response(
+    JSON.stringify({
+      videoId,
+      ok: Boolean(resolved),
+      source: resolved?.source || null,
+      status: resolved?.response?.status || null,
+      contentType: resolved?.response?.headers?.get('Content-Type') || null
+    }),
+    {
+      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+    }
+  );
 }
 
 // ==========================================
