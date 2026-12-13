@@ -29,10 +29,18 @@ window.ByteAPI = (() => {
   const PIPED_INSTANCES = [
     'https://pipedapi.kavin.rocks',
     'https://pipedapi.tokhmi.xyz',
-    'https://pipedapi.moomoo.me'
+    'https://pipedapi.moomoo.me',
+    'https://api.piped.private.coffee'
+  ];
+
+  const INVIDIOUS_INSTANCES = [
+    'https://inv.nadeko.net',
+    'https://invidious.nerdvpn.de',
+    'https://iv.datura.network'
   ];
 
   const YT_CACHE_KEY = 'bytemusic_yt_search_cache_v1';
+  const ytAudioStreamCache = new Map();
 
   function toHttps(url) {
     if (!url || typeof url !== 'string') return '';
@@ -206,7 +214,7 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 4. YOUTUBE LIVE, ACOUSTIC & COVERS ENGINE
+  // 4. YOUTUBE LIVE, ACOUSTIC & COVERS ENGINE + M4A STREAM RESOLVER
   // ==========================================
   function getCachedYtSearch(qKey) {
     try {
@@ -230,6 +238,65 @@ window.ByteAPI = (() => {
     } catch (_) {}
   }
 
+  async function resolveYoutubeAudioStream(videoId) {
+    if (!videoId) return '';
+    const cached = ytAudioStreamCache.get(videoId);
+    if (cached && Date.now() - cached.ts < 3600000) {
+      return cached.url;
+    }
+
+    // 1. Try Cloudflare Worker Edge Extractor (/api/yt-audio)
+    try {
+      const res = await fetchWithTimeout(`/api/yt-audio?id=${encodeURIComponent(videoId)}`, 6000);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.streamUrl) {
+          const cleanUrl = toHttps(data.streamUrl);
+          ytAudioStreamCache.set(videoId, { url: cleanUrl, ts: Date.now() });
+          return cleanUrl;
+        }
+      }
+    } catch (_) {}
+
+    // 2. Client-side Piped Mirrors (uses user's residential/mobile IP if edge is rate-limited)
+    for (const host of PIPED_INSTANCES) {
+      try {
+        const res = await fetchWithTimeout(`${host}/streams/${encodeURIComponent(videoId)}`, 5000);
+        if (!res.ok) continue;
+        const data = await res.json();
+        const m4aStreams = (data.audioStreams || [])
+          .filter((s) => s.url && (s.mimeType?.includes('audio/mp4') || s.format === 'M4A'))
+          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+
+        if (m4aStreams[0]?.url) {
+          const cleanUrl = toHttps(m4aStreams[0].url);
+          ytAudioStreamCache.set(videoId, { url: cleanUrl, ts: Date.now() });
+          return cleanUrl;
+        }
+      } catch (_) {}
+    }
+
+    // 3. Client-side Invidious Mirrors
+    for (const host of INVIDIOUS_INSTANCES) {
+      try {
+        const res = await fetchWithTimeout(`${host}/api/v1/videos/${encodeURIComponent(videoId)}`, 5000);
+        if (!res.ok) continue;
+        const data = await res.json();
+        const m4aFormats = (data.adaptiveFormats || [])
+          .filter((f) => f.url && f.type?.includes('audio/mp4'))
+          .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+
+        if (m4aFormats[0]?.url) {
+          const cleanUrl = toHttps(m4aFormats[0].url);
+          ytAudioStreamCache.set(videoId, { url: cleanUrl, ts: Date.now() });
+          return cleanUrl;
+        }
+      } catch (_) {}
+    }
+
+    return '';
+  }
+
   async function searchYoutubeTracks(query, customApiKey = '') {
     const normalized = query.trim().toLowerCase();
     if (!normalized) return [];
@@ -239,7 +306,6 @@ window.ByteAPI = (() => {
 
     let tracks = [];
 
-    // Primary: Cloudflare Pages Edge Function (/api/yt-search)
     try {
       const keyParam = customApiKey ? `&key=${encodeURIComponent(customApiKey)}` : '';
       const res = await fetchWithTimeout(`/api/yt-search?q=${encodeURIComponent(query)}${keyParam}`, 8000);
@@ -256,7 +322,6 @@ window.ByteAPI = (() => {
       }
     } catch (_) {}
 
-    // Backup 1: Direct YouTube Data API v3 if key is saved & edge function unavailable
     if (!tracks.length && customApiKey) {
       try {
         const res = await fetchWithTimeout(
@@ -279,7 +344,6 @@ window.ByteAPI = (() => {
       } catch (_) {}
     }
 
-    // Backup 2: Full YouTube Piped search (NO music_songs filter so live/acoustic/covers appear)
     if (!tracks.length) {
       for (const host of PIPED_INSTANCES) {
         try {
@@ -321,7 +385,6 @@ window.ByteAPI = (() => {
     };
   }
 
-  // Backward-compatible single search helper (used by Top Picks)
   async function searchTracks(query, enginePref = 'hybrid', customApiKey = '') {
     if (enginePref === 'youtube') {
       return searchYoutubeTracks(query, customApiKey);
@@ -413,6 +476,7 @@ window.ByteAPI = (() => {
     fetchTrendingTopPicks,
     searchOfficialTracks,
     searchYoutubeTracks,
+    resolveYoutubeAudioStream,
     searchDualCatalog,
     searchTracks,
     fetchLyrics,
