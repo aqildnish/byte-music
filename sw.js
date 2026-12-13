@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bytemusic-v1';
+const CACHE_NAME = 'bytemusic-v3';
 const ASSETS = ['/', '/index.html', '/manifest.json'];
 
 self.addEventListener('install', (e) => {
