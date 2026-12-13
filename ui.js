@@ -76,7 +76,6 @@
   async function openArtistPage(artistName) {
     if (!artistName || artistName === '—' || artistName === 'YouTube') return;
 
-    // Close Now Playing sheet or modals if open
     document.getElementById('player-sheet').classList.remove('open');
     document.getElementById('track-action-modal').classList.add('hidden');
 
@@ -558,4 +557,187 @@
     else showToast('Tap the heart on any song to favorite it');
   });
   document.getElementById('btn-play-all-liked').addEventListener('click', () => {
-    if (pState.liked.length) BytePlayer.playTrackFromList(pState.liked, 0
+    if (pState.liked.length) BytePlayer.playTrackFromList(pState.liked, 0);
+  });
+  document.getElementById('lib-row-queue').addEventListener('click', () => {
+    if (!pState.queue.length) {
+      showToast('Queue is currently empty');
+      return;
+    }
+    document.getElementById('player-sheet').classList.add('open');
+    if (pState.sheetMode !== 'queue') BytePlayer.setSheetMode('queue');
+    renderSheetQueue();
+  });
+
+  // Track Action Sheet (•••) buttons
+  document.getElementById('sheet-more').addEventListener('click', () => {
+    openTrackActionModal(BytePlayer.getCurrentTrack());
+  });
+  document.getElementById('action-play-next').addEventListener('click', () => {
+    BytePlayer.playNextInQueue(uiState.actionTargetTrack);
+    document.getElementById('track-action-modal').classList.add('hidden');
+  });
+  document.getElementById('action-add-queue').addEventListener('click', () => {
+    BytePlayer.addToQueue(uiState.actionTargetTrack);
+    document.getElementById('track-action-modal').classList.add('hidden');
+  });
+  document.getElementById('action-toggle-fav').addEventListener('click', () => {
+    BytePlayer.toggleFavorite(uiState.actionTargetTrack);
+    document.getElementById('track-action-modal').classList.add('hidden');
+  });
+  document.getElementById('action-go-artist').addEventListener('click', () => {
+    const track = uiState.actionTargetTrack;
+    document.getElementById('track-action-modal').classList.add('hidden');
+    if (track?.artist) openArtistPage(track.artist);
+  });
+  document.getElementById('btn-close-track-action').addEventListener('click', () => {
+    document.getElementById('track-action-modal').classList.add('hidden');
+  });
+
+  // Mini-player & Now Playing Sheet controls
+  const sheet = document.getElementById('player-sheet');
+  document.getElementById('mini-tap-area').addEventListener('click', () => {
+    sheet.classList.add('open');
+    renderSheetQueue();
+  });
+  document.getElementById('sheet-drag-handle').addEventListener('click', () => {
+    sheet.classList.remove('open');
+  });
+
+  let touchStartY = 0;
+  sheet.addEventListener('touchstart', (e) => {
+    touchStartY = e.touches[0].clientY;
+  }, { passive: true });
+  sheet.addEventListener('touchend', (e) => {
+    const deltaY = e.changedTouches[0].clientY - touchStartY;
+    if (deltaY > 95 && pState.sheetMode === 'art') sheet.classList.remove('open');
+  }, { passive: true });
+
+  document.getElementById('mini-play-pause').addEventListener('click', BytePlayer.togglePlay);
+  document.getElementById('mini-next').addEventListener('click', BytePlayer.playNext);
+  document.getElementById('mini-like').addEventListener('click', () => {
+    BytePlayer.toggleFavorite(BytePlayer.getCurrentTrack());
+  });
+
+  document.getElementById('btn-play-pause').addEventListener('click', BytePlayer.togglePlay);
+  document.getElementById('btn-next').addEventListener('click', BytePlayer.playNext);
+  document.getElementById('btn-prev').addEventListener('click', BytePlayer.playPrev);
+
+  document.getElementById('sheet-like').addEventListener('click', () => {
+    BytePlayer.toggleFavorite(BytePlayer.getCurrentTrack());
+  });
+  document.getElementById('compact-like').addEventListener('click', () => {
+    BytePlayer.toggleFavorite(BytePlayer.getCurrentTrack());
+  });
+
+  document.getElementById('btn-pip').addEventListener('click', BytePlayer.toggleFloatingPiP);
+
+  document.getElementById('seek-slider').addEventListener('input', (e) => {
+    BytePlayer.seekToPercent(parseFloat(e.target.value));
+  });
+  document.getElementById('volume-slider').addEventListener('input', (e) => {
+    BytePlayer.setVolume(parseFloat(e.target.value));
+  });
+
+  document.getElementById('btn-mode-lyrics').addEventListener('click', () => {
+    BytePlayer.setSheetMode('lyrics');
+  });
+  document.getElementById('btn-mode-queue').addEventListener('click', () => {
+    BytePlayer.setSheetMode('queue');
+    renderSheetQueue();
+  });
+
+  // Lyrics timing & manual matcher
+  document.getElementById('btn-offset-minus').addEventListener('click', () => {
+    ByteLyrics.adjustOffset(BytePlayer.getCurrentTrack(), -0.5, BytePlayer.getCurrentTime());
+  });
+  document.getElementById('btn-offset-plus').addEventListener('click', () => {
+    ByteLyrics.adjustOffset(BytePlayer.getCurrentTrack(), 0.5, BytePlayer.getCurrentTime());
+  });
+  document.getElementById('btn-offset-reset').addEventListener('click', () => {
+    ByteLyrics.adjustOffset(BytePlayer.getCurrentTrack(), 0, BytePlayer.getCurrentTime());
+  });
+  document.getElementById('btn-lyrics-search').addEventListener('click', () => {
+    ByteLyrics.openManualPicker(BytePlayer.getCurrentTrack(), BytePlayer.seekToSeconds, showToast);
+  });
+  document.getElementById('btn-close-lyrics-picker').addEventListener('click', () => {
+    document.getElementById('lyrics-picker-modal').classList.add('hidden');
+  });
+
+  // Shuffle, Repeat & Clear Queue
+  document.getElementById('btn-shuffle').addEventListener('click', (e) => {
+    pState.shuffle = !pState.shuffle;
+    e.currentTarget.classList.toggle('bg-[#fa243c]', pState.shuffle);
+    e.currentTarget.classList.toggle('text-white', pState.shuffle);
+    showToast(pState.shuffle ? 'Shuffle On' : 'Shuffle Off');
+  });
+
+  document.getElementById('btn-repeat').addEventListener('click', (e) => {
+    pState.repeat = pState.repeat === false ? 'all' : pState.repeat === 'all' ? 'one' : false;
+    const active = pState.repeat !== false;
+    e.currentTarget.classList.toggle('bg-[#fa243c]', active);
+    e.currentTarget.classList.toggle('text-white', active);
+    document.getElementById('repeat-label').textContent = pState.repeat === 'one' ? 'Repeat 1' : 'Repeat';
+    showToast(pState.repeat === 'one' ? 'Repeat One' : pState.repeat === 'all' ? 'Repeat All' : 'Repeat Off');
+  });
+
+  document.getElementById('btn-clear-queue').addEventListener('click', () => {
+    BytePlayer.clearUpcomingQueue();
+  });
+
+  // Home refresh & clear recent
+  document.getElementById('btn-refresh-picks').addEventListener('click', () => {
+    showToast('Refreshing charts...');
+    initTopPicks(true);
+  });
+  document.getElementById('btn-clear-recent').addEventListener('click', () => {
+    BytePlayer.clearRecent();
+    showToast('Recently played cleared');
+  });
+
+  // About Modal (Developed by Aqil Danish)
+  const aboutModal = document.getElementById('about-modal');
+  document.getElementById('btn-about').addEventListener('click', () => aboutModal.classList.remove('hidden'));
+  document.getElementById('home-dev-banner').addEventListener('click', () => aboutModal.classList.remove('hidden'));
+  document.getElementById('btn-close-about').addEventListener('click', () => aboutModal.classList.add('hidden'));
+
+  // Settings Modal & Cache Reset
+  const settingsModal = document.getElementById('settings-modal');
+  document.getElementById('btn-settings').addEventListener('click', () => {
+    document.getElementById('engine-pref-select').value = pState.enginePref;
+    document.getElementById('yt-api-key-input').value = pState.ytApiKey;
+    settingsModal.classList.remove('hidden');
+  });
+
+  document.getElementById('btn-close-settings').addEventListener('click', () => {
+    pState.enginePref = document.getElementById('engine-pref-select').value;
+    pState.ytApiKey = document.getElementById('yt-api-key-input').value.trim();
+    localStorage.setItem('bytemusic_engine', pState.enginePref);
+    localStorage.setItem('bytemusic_yt_api_key', pState.ytApiKey);
+    settingsModal.classList.add('hidden');
+    showToast('Settings saved');
+  });
+
+  document.getElementById('btn-force-update').addEventListener('click', async () => {
+    showToast('Clearing cache & updating...');
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      for (const r of regs) await r.unregister();
+    }
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      for (const k of keys) await caches.delete(k);
+    }
+    window.location.href = window.location.pathname + '?v=' + Date.now();
+  });
+
+  // Register Service Worker & Boot
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js?v=19').catch(() => {});
+  }
+
+  renderHomeRecent();
+  renderLibrary();
+  initTopPicks();
+  initBrowseCategoryCovers();
+})();
