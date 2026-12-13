@@ -3,99 +3,150 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="ByteMusic" />
+  <meta name="theme-color" content="#000000" />
   <title>ByteMusic</title>
-  <link rel="manifest" href="manifest.json?v=18" />
-  <link rel="stylesheet" href="style.css?v=18" />
+
+  <link rel="manifest" href="manifest.json?v=19" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='%23ff2d55'/><stop offset='100%' stop-color='%23c8102e'/></linearGradient></defs><rect width='180' height='180' rx='40' fill='url(%23g)'/><path d='M68 122V58l54-12v64' fill='none' stroke='%23fff' stroke-width='11' stroke-linecap='round' stroke-linejoin='round'/><circle cx='56' cy='122' r='14' fill='%23fff'/><circle cx='110' cy='110' r='14' fill='%23fff'/></svg>" />
+
   <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="style.css?v=19" />
 </head>
-<body class="h-[100dvh] w-screen flex flex-col relative bg-black text-white">
+<body class="bg-black text-white antialiased selection:bg-[#fa243c] selection:text-white">
 
-  <!-- Primary Native HTML5 Audio (iOS Lock-Screen & Background Ready) -->
-  <audio id="audio-player" preload="auto" playsinline x-webkit-airplay="allow"></audio>
+  <audio id="audio-player" preload="metadata" playsinline webkit-playsinline></audio>
+  <video id="pip-video" muted playsinline webkit-playsinline></video>
 
-  <!-- MAIN SCROLLABLE VIEWPORT -->
-  <main id="main-scroll" class="flex-1 overflow-y-auto no-scrollbar pb-40" style="padding-top: calc(var(--safe-top) + 6px);">
+  <!-- Main Scrollable Content -->
+  <main id="app-scroll" class="min-h-screen pb-40 pt-[max(1.25rem,env(safe-area-inset-top))]">
 
-    <!-- TAB 1: HOME -->
+    <!-- 1. HOME VIEW -->
     <section id="view-home" class="px-5 space-y-7">
-      <div class="flex items-center justify-between pt-2">
-        <h1 class="text-[32px] font-bold tracking-tight">Home</h1>
-        <button id="btn-settings" class="w-9 h-9 rounded-full bg-zinc-900 border border-white/10 flex items-center justify-center text-[#fa243c] active:scale-90 transition" aria-label="Settings">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
-        </button>
-      </div>
+      <header class="flex items-center justify-between pt-2">
+        <h1 class="text-[34px] font-bold tracking-tight">Home</h1>
+        <div class="flex items-center gap-2">
+          <button id="btn-about" class="px-3 py-1.5 rounded-full bg-zinc-900 border border-white/10 text-xs font-semibold text-zinc-300 active:scale-95 transition">
+            About
+          </button>
+          <button id="btn-settings" aria-label="Settings" class="w-9 h-9 rounded-full bg-zinc-900 border border-white/10 flex items-center justify-center text-zinc-300 active:scale-95 transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+            </svg>
+          </button>
+        </div>
+      </header>
 
-      <!-- Dynamic Top Picks for You -->
+      <!-- Diverse Live Charts: Top Picks for You -->
       <div class="space-y-3">
         <div class="flex items-center justify-between">
-          <h2 class="text-xl font-bold tracking-tight">Top Picks for You</h2>
-          <span class="text-[11px] font-semibold text-[#fa243c] uppercase tracking-wider">Live Charts</span>
+          <div>
+            <h2 class="text-xl font-bold tracking-tight">Top Picks for You</h2>
+            <p class="text-xs text-zinc-400">Malaysia • Global • K-Pop • Pop • Billboard</p>
+          </div>
+          <button id="btn-refresh-picks" class="text-xs font-semibold text-[#fa243c] active:opacity-70">Refresh</button>
         </div>
-        <div id="home-picks-list" class="flex gap-3.5 overflow-x-auto no-scrollbar -mx-5 px-5">
-          <div class="flex-shrink-0 w-64 h-72 rounded-2xl bg-zinc-900 animate-pulse border border-white/10"></div>
-          <div class="flex-shrink-0 w-64 h-72 rounded-2xl bg-zinc-900 animate-pulse border border-white/10"></div>
+        <div id="home-picks-list" class="flex gap-4 overflow-x-auto no-scrollbar pb-1">
+          <div class="flex-shrink-0 w-64 h-72 rounded-2xl bg-zinc-900/90 border border-white/10 p-4 flex flex-col justify-end animate-pulse">
+            <div class="h-5 w-36 bg-white/10 rounded mb-2"></div>
+            <div class="h-3.5 w-24 bg-white/10 rounded"></div>
+          </div>
+          <div class="flex-shrink-0 w-64 h-72 rounded-2xl bg-zinc-900/90 border border-white/10 p-4 flex flex-col justify-end animate-pulse">
+            <div class="h-5 w-40 bg-white/10 rounded mb-2"></div>
+            <div class="h-3.5 w-28 bg-white/10 rounded"></div>
+          </div>
         </div>
       </div>
 
       <!-- Recently Played -->
       <div id="home-recent-section" class="space-y-3 hidden">
         <div class="flex items-center justify-between">
-          <h2 class="text-xl font-bold tracking-tight flex items-center gap-1">
-            Recently Played
-            <svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-          </h2>
+          <h2 class="text-xl font-bold tracking-tight">Recently Played</h2>
           <button id="btn-clear-recent" class="text-xs font-medium text-[#fa243c]">Clear</button>
         </div>
         <div id="home-recent-grid" class="grid grid-cols-2 gap-3.5"></div>
       </div>
+
+      <!-- Developer Footer Card -->
+      <div id="home-dev-banner" class="p-4 rounded-2xl bg-zinc-900/70 border border-white/10 flex items-center justify-between cursor-pointer active:bg-zinc-900 transition">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-[#fa243c] to-purple-700 flex items-center justify-center font-extrabold text-sm flex-shrink-0">
+            BM
+          </div>
+          <div class="min-w-0">
+            <p class="text-sm font-bold text-white truncate">ByteMusic Web Player</p>
+            <p class="text-xs text-zinc-400 truncate">Crafted by Aqil Danish • Tap to learn more</p>
+          </div>
+        </div>
+        <svg class="w-4 h-4 text-zinc-500 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+        </svg>
+      </div>
     </section>
 
-    <!-- TAB 2: DUAL SEARCH (Official Music + YouTube Live/Acoustic) -->
-    <section id="view-search" class="hidden px-5 space-y-4">
-      <div class="pt-2">
-        <h1 class="text-[32px] font-bold tracking-tight">Search</h1>
-      </div>
-
-      <div class="flex items-center gap-2.5">
-        <div class="relative flex-1">
-          <svg class="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path stroke-linecap="round" d="M21 21l-4.35-4.35"/></svg>
-          <input id="search-input" type="search" placeholder="Songs, Live Shows, Acoustic, Covers..." autocomplete="off"
-            class="w-full bg-zinc-900 rounded-xl pl-9 pr-3 py-2.5 text-[15px] text-white placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-white/20 transition" />
+    <!-- 2. SEARCH VIEW -->
+    <section id="view-search" class="px-5 space-y-5 hidden">
+      <header class="pt-2 space-y-3">
+        <h1 class="text-[34px] font-bold tracking-tight">Search</h1>
+        <div class="flex items-center gap-2.5">
+          <div class="relative flex-1">
+            <svg class="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+            </svg>
+            <input id="search-input" type="search" placeholder="Artists, Songs, Lyrics, or Live"
+              class="w-full bg-[#1c1c1e] text-white placeholder-zinc-400 text-[15px] rounded-[12px] pl-10 pr-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#fa243c]/60 transition" />
+          </div>
+          <button id="btn-search-cancel" class="hidden text-[15px] font-medium text-[#fa243c] px-1">Cancel</button>
         </div>
-        <button id="btn-search-cancel" class="hidden text-[15px] font-medium text-[#fa243c] active:opacity-70">Cancel</button>
-      </div>
 
-      <!-- Source Filter Pills -->
-      <div id="search-filter-pills" class="hidden flex items-center gap-2 overflow-x-auto no-scrollbar">
-        <button data-filter="all" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#fa243c] text-white transition">All</button>
-        <button data-filter="official" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10 transition">Official Music</button>
-        <button data-filter="youtube" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10 transition">YouTube Live & Covers</button>
-      </div>
+        <div id="search-filter-pills" class="hidden flex gap-2 overflow-x-auto no-scrollbar pt-0.5">
+          <button data-filter="all" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#fa243c] text-white transition flex-shrink-0">All</button>
+          <button data-filter="official" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10 transition flex-shrink-0">Official Music</button>
+          <button data-filter="youtube" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10 transition flex-shrink-0">YouTube Audio</button>
+        </div>
+      </header>
 
-      <div id="browse-categories" class="space-y-3 pt-1">
+      <!-- Browse Categories with Live Artwork -->
+      <div id="browse-categories" class="space-y-3">
         <h2 class="text-lg font-bold tracking-tight">Browse Categories</h2>
-        <div class="grid grid-cols-2 gap-3">
-          <button data-q="Sabrina Carpenter" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-pink-500 to-rose-600 p-3 text-left flex items-end active:scale-95 transition">
-            <span class="font-bold text-sm leading-tight">Pop Hits</span>
+        <div id="browse-categories-grid" class="grid grid-cols-2 gap-3">
+          <button data-q="Top Global Hits 2026" data-cat-idx="0" class="cat-card relative h-28 rounded-2xl overflow-hidden bg-gradient-to-br from-[#fa243c] to-[#9b111e] p-3.5 text-left flex flex-col justify-end shadow-lg active:scale-95 transition">
+            <img class="cat-cover absolute inset-0 w-full h-full object-cover opacity-55 mix-blend-luminosity hidden" alt="" />
+            <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent"></div>
+            <span class="relative z-10 font-extrabold text-[15px] leading-tight drop-shadow">Global Hits</span>
           </button>
-          <button data-q="Justin Bieber live performance" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-red-600 to-amber-700 p-3 text-left flex items-end active:scale-95 transition">
-            <span class="font-bold text-sm leading-tight">Live & Award Shows</span>
+
+          <button data-q="Malaysia Top Hits Melayu" data-cat-idx="1" class="cat-card relative h-28 rounded-2xl overflow-hidden bg-gradient-to-br from-amber-500 to-red-700 p-3.5 text-left flex flex-col justify-end shadow-lg active:scale-95 transition">
+            <img class="cat-cover absolute inset-0 w-full h-full object-cover opacity-55 mix-blend-luminosity hidden" alt="" />
+            <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent"></div>
+            <span class="relative z-10 font-extrabold text-[15px] leading-tight drop-shadow">Malaysia Top</span>
           </button>
-          <button data-q="Insomniacks" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-emerald-500 to-teal-700 p-3 text-left flex items-end active:scale-95 transition">
-            <span class="font-bold text-sm leading-tight">Malay Favorites</span>
+
+          <button data-q="K-Pop Hits 2026" data-cat-idx="2" class="cat-card relative h-28 rounded-2xl overflow-hidden bg-gradient-to-br from-fuchsia-600 to-purple-900 p-3.5 text-left flex flex-col justify-end shadow-lg active:scale-95 transition">
+            <img class="cat-cover absolute inset-0 w-full h-full object-cover opacity-55 mix-blend-luminosity hidden" alt="" />
+            <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent"></div>
+            <span class="relative z-10 font-extrabold text-[15px] leading-tight drop-shadow">K-Pop</span>
           </button>
-          <button data-q="Tiny Desk Concert acoustic" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-amber-500 to-orange-600 p-3 text-left flex items-end active:scale-95 transition">
-            <span class="font-bold text-sm leading-tight">Acoustic Sessions</span>
+
+          <button data-q="Billboard Pop Hits" data-cat-idx="3" class="cat-card relative h-28 rounded-2xl overflow-hidden bg-gradient-to-br from-sky-500 to-indigo-800 p-3.5 text-left flex flex-col justify-end shadow-lg active:scale-95 transition">
+            <img class="cat-cover absolute inset-0 w-full h-full object-cover opacity-55 mix-blend-luminosity hidden" alt="" />
+            <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent"></div>
+            <span class="relative z-10 font-extrabold text-[15px] leading-tight drop-shadow">Billboard Pop</span>
           </button>
-          <button data-q="NewJeans" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-fuchsia-500 to-purple-700 p-3 text-left flex items-end active:scale-95 transition">
-            <span class="font-bold text-sm leading-tight">K-Pop</span>
+
+          <button data-q="R&B Soul Chill" data-cat-idx="4" class="cat-card relative h-28 rounded-2xl overflow-hidden bg-gradient-to-br from-emerald-500 to-teal-900 p-3.5 text-left flex flex-col justify-end shadow-lg active:scale-95 transition">
+            <img class="cat-cover absolute inset-0 w-full h-full object-cover opacity-55 mix-blend-luminosity hidden" alt="" />
+            <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent"></div>
+            <span class="relative z-10 font-extrabold text-[15px] leading-tight drop-shadow">R&amp;B / Chill</span>
           </button>
-          <button data-q="The First Take" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-sky-500 to-blue-700 p-3 text-left flex items-end active:scale-95 transition">
-            <span class="font-bold text-sm leading-tight">The First Take</span>
+
+          <button data-q="Live Acoustic Sessions" data-cat-idx="5" class="cat-card relative h-28 rounded-2xl overflow-hidden bg-gradient-to-br from-rose-500 to-zinc-900 p-3.5 text-left flex flex-col justify-end shadow-lg active:scale-95 transition">
+            <img class="cat-cover absolute inset-0 w-full h-full object-cover opacity-55 mix-blend-luminosity hidden" alt="" />
+            <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent"></div>
+            <span class="relative z-10 font-extrabold text-[15px] leading-tight drop-shadow">Live &amp; Acoustic</span>
           </button>
         </div>
       </div>
@@ -104,305 +155,401 @@
       <div id="search-results" class="space-y-6"></div>
     </section>
 
-    <!-- TAB 3: LIBRARY -->
-    <section id="view-library" class="hidden px-5 space-y-6">
-      <div class="pt-2">
-        <h1 class="text-[32px] font-bold tracking-tight">Library</h1>
-      </div>
+    <!-- 3. LIBRARY VIEW -->
+    <section id="view-library" class="px-5 space-y-6 hidden">
+      <header class="pt-2 flex items-center justify-between">
+        <h1 class="text-[34px] font-bold tracking-tight">Library</h1>
+        <button id="btn-play-all-liked" class="hidden px-3.5 py-1.5 rounded-full bg-[#fa243c] text-xs font-semibold text-white active:scale-95 transition">
+          Play All
+        </button>
+      </header>
 
       <div class="divide-y divide-white/10 border-y border-white/10">
-        <button id="lib-row-liked" class="w-full py-3 flex items-center justify-between active:bg-white/5 transition">
+        <button id="lib-row-liked" class="w-full py-3.5 flex items-center justify-between text-left active:bg-white/5 transition">
           <div class="flex items-center gap-3.5">
-            <svg class="w-6 h-6 text-[#fa243c]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
-            <span class="text-[17px] font-normal">Favorite Songs</span>
+            <span class="w-8 h-8 rounded-lg bg-[#fa243c]/15 text-[#fa243c] flex items-center justify-center">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+            </span>
+            <span class="text-[17px] font-medium">Favorite Songs</span>
           </div>
           <div class="flex items-center gap-2 text-zinc-500">
             <span id="liked-count" class="text-sm">0</span>
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
           </div>
         </button>
 
-        <button id="lib-row-local" class="w-full py-3 flex items-center justify-between active:bg-white/5 transition">
+        <button id="lib-row-queue" class="w-full py-3.5 flex items-center justify-between text-left active:bg-white/5 transition">
           <div class="flex items-center gap-3.5">
-            <svg class="w-6 h-6 text-[#fa243c]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/></svg>
-            <span class="text-[17px] font-normal">Downloaded / Local Files</span>
+            <span class="w-8 h-8 rounded-lg bg-white/10 text-white flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
+            </span>
+            <span class="text-[17px] font-medium">Up Next Queue</span>
           </div>
-          <svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          <div class="flex items-center gap-2 text-zinc-500">
+            <span id="queue-count" class="text-sm">0</span>
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          </div>
         </button>
       </div>
 
       <div class="space-y-3">
-        <div class="flex items-center justify-between">
-          <h2 class="text-xl font-bold tracking-tight">Recently Added</h2>
-          <button id="btn-play-all-liked" class="hidden text-xs font-semibold text-[#fa243c] flex items-center gap-1">
-            <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-            Play All
-          </button>
-        </div>
+        <h2 class="text-lg font-bold tracking-tight">Favorites</h2>
         <div id="library-grid" class="grid grid-cols-2 gap-3.5"></div>
       </div>
     </section>
 
-    <!-- TAB 4: LOCAL FILES -->
-    <section id="view-local" class="hidden px-5 space-y-5">
-      <div class="pt-2">
-        <h1 class="text-[32px] font-bold tracking-tight">Local Audio</h1>
+    <!-- 4. ARTIST PROFILE VIEW (Singles, Albums & Top Songs) -->
+    <section id="view-artist" class="hidden pb-10">
+      <div class="relative h-64 w-full bg-zinc-900 overflow-hidden">
+        <img id="artist-hero-img" src="" alt="" class="w-full h-full object-cover opacity-70" />
+        <div class="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-black/30"></div>
+
+        <button id="btn-artist-back" class="absolute top-3 left-4 z-10 px-3 py-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-xs font-semibold text-white flex items-center gap-1 active:scale-95 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          Back
+        </button>
+
+        <div class="absolute bottom-4 left-5 right-5 flex items-end justify-between gap-3">
+          <div class="min-w-0">
+            <p id="artist-genre-tag" class="text-[11px] font-bold uppercase tracking-widest text-[#fa243c]">Artist</p>
+            <h1 id="artist-page-name" class="text-3xl font-extrabold tracking-tight text-white truncate">Artist Name</h1>
+          </div>
+          <button id="btn-artist-play-all" class="px-4 py-2 rounded-full bg-[#fa243c] text-xs font-bold text-white flex items-center gap-1.5 shadow-lg active:scale-95 transition flex-shrink-0">
+            <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            Play Top
+          </button>
+        </div>
       </div>
 
-      <div class="p-6 rounded-2xl bg-zinc-900/90 border border-white/10 text-center space-y-3">
-        <div class="w-12 h-12 rounded-2xl bg-[#fa243c]/15 mx-auto flex items-center justify-center text-[#fa243c]">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/></svg>
+      <div id="artist-loading" class="px-5 py-10 text-center text-xs text-zinc-400">Loading artist discography...</div>
+
+      <div id="artist-content" class="px-5 pt-5 space-y-7 hidden">
+        <!-- Top Songs -->
+        <div class="space-y-2">
+          <h2 class="text-lg font-bold tracking-tight">Top Songs</h2>
+          <div id="artist-top-songs" class="divide-y divide-white/10"></div>
         </div>
-        <div>
-          <h2 class="text-base font-semibold">Import from Device</h2>
-          <p class="text-xs text-zinc-400 mt-1">Play offline MP3, M4A, FLAC, or WAV files stored on your phone.</p>
+
+        <!-- Albums & Singles -->
+        <div class="space-y-3">
+          <h2 class="text-lg font-bold tracking-tight">Albums &amp; Singles</h2>
+          <div id="artist-albums-grid" class="grid grid-cols-2 gap-3.5"></div>
         </div>
-        <label class="inline-block px-5 py-2.5 rounded-full bg-[#fa243c] text-white text-xs font-semibold cursor-pointer active:scale-95 transition">
-          Select Audio Files
-          <input id="local-file-input" type="file" accept="audio/*" multiple class="hidden" />
-        </label>
+      </div>
+    </section>
+
+    <!-- 5. ALBUM / SINGLE DETAIL VIEW -->
+    <section id="view-album" class="px-5 pt-3 space-y-6 hidden">
+      <div class="flex items-center justify-between">
+        <button id="btn-album-back" class="px-3 py-1.5 rounded-full bg-zinc-900 border border-white/10 text-xs font-semibold text-white flex items-center gap-1 active:scale-95 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          Back
+        </button>
+        <span id="album-type-badge" class="px-2.5 py-1 rounded-full bg-white/10 text-[10px] font-bold uppercase tracking-wider text-zinc-300">Album</span>
       </div>
 
-      <div id="local-list" class="divide-y divide-white/10"></div>
+      <div class="flex flex-col items-center text-center space-y-3">
+        <div class="w-52 h-52 rounded-2xl overflow-hidden bg-zinc-900 border border-white/10 shadow-2xl">
+          <img id="album-detail-cover" src="" alt="" class="w-full h-full object-cover" />
+        </div>
+        <div class="space-y-1 max-w-xs">
+          <h1 id="album-detail-title" class="text-xl font-extrabold leading-tight">Album Title</h1>
+          <button id="album-detail-artist" class="text-sm font-semibold text-[#fa243c] hover:underline">Artist</button>
+          <p id="album-detail-meta" class="text-xs text-zinc-400"></p>
+        </div>
+        <button id="btn-album-play-all" class="px-6 py-2.5 rounded-full bg-[#fa243c] text-xs font-bold text-white flex items-center gap-1.5 shadow-lg active:scale-95 transition">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          Play Release
+        </button>
+      </div>
+
+      <div id="album-tracks-list" class="divide-y divide-white/10"></div>
     </section>
 
   </main>
 
-  <!-- FLOATING GLASS MINI-PLAYER -->
-  <div id="mini-player" class="hidden fixed left-2.5 right-2.5 z-20 rounded-[14px] bg-zinc-800/85 backdrop-blur-2xl border border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.65)] overflow-hidden transition-transform duration-200" style="bottom: calc(var(--safe-bottom) + 56px);">
-    <div class="flex items-center justify-between px-2.5 py-2 gap-2.5">
-      <div id="mini-tap-area" class="flex items-center gap-3 flex-1 min-w-0 cursor-pointer">
-        <img id="mini-cover" src="" alt="" class="w-10 h-10 rounded-[8px] object-cover bg-zinc-900 shadow flex-shrink-0" />
-        <div class="min-w-0 flex-1">
-          <p id="mini-title" class="text-[14px] font-semibold truncate leading-tight">Not Playing</p>
-          <p id="mini-artist" class="text-[12px] text-zinc-400 truncate leading-tight mt-0.5">ByteMusic</p>
-        </div>
-      </div>
-      <div class="flex items-center gap-0.5">
-        <button id="mini-play-pause" class="p-2 text-white active:scale-90 transition" aria-label="Play or Pause">
-          <svg id="mini-play-icon" class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-        </button>
-        <button id="mini-next" class="p-2 text-white active:scale-90 transition" aria-label="Fast Forward">
-          <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg>
-        </button>
+  <!-- Floating Mini-Player Pill -->
+  <div id="mini-player" class="hidden fixed left-3 right-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 h-14 rounded-2xl bg-[#1c1c1e]/95 backdrop-blur-2xl border border-white/10 shadow-2xl flex items-center justify-between px-2.5 select-none">
+    <div id="mini-tap-area" class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer py-1">
+      <img id="mini-cover" src="" alt="Cover" class="w-10 h-10 rounded-[8px] object-cover bg-zinc-800 flex-shrink-0 shadow" />
+      <div class="min-w-0 flex-1">
+        <p id="mini-title" class="text-[14px] font-semibold text-white truncate leading-tight">Not Playing</p>
+        <p id="mini-artist" class="text-[12px] text-zinc-400 truncate leading-tight mt-0.5">—</p>
       </div>
     </div>
-    <div class="w-full h-[2px] bg-white/10">
-      <div id="mini-progress" class="h-full bg-white/80 w-0 transition-all duration-200"></div>
-    </div>
-  </div>
 
-  <!-- iOS TRANSLUCENT TAB BAR -->
-  <nav class="fixed bottom-0 inset-x-0 z-20 bg-zinc-950/85 backdrop-blur-2xl border-t border-white/10 flex justify-around items-center pt-1.5" style="padding-bottom: calc(var(--safe-bottom) + 4px);">
-    <button data-tab="home" class="nav-btn flex flex-col items-center gap-0.5 text-[#fa243c] w-16">
-      <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3L4 9v12h5v-7h6v7h5V9l-8-6z"/></svg>
-      <span class="text-[10px] font-medium">Home</span>
-    </button>
-    <button data-tab="search" class="nav-btn flex flex-col items-center gap-0.5 text-zinc-500 w-16">
-      <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path stroke-linecap="round" d="M21 21l-4.35-4.35"/></svg>
-      <span class="text-[10px] font-medium">Search</span>
-    </button>
-    <button data-tab="library" class="nav-btn flex flex-col items-center gap-0.5 text-zinc-500 w-16">
-      <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-3 9h-2.5v3.5c0 1.38-1.12 2.5-2.5 2.5s-2.5-1.12-2.5-2.5 1.12-2.5 2.5-2.5c.36 0 .69.08 1 .21V6h4v5z"/></svg>
-      <span class="text-[10px] font-medium">Library</span>
-    </button>
-    <button data-tab="local" class="nav-btn flex flex-col items-center gap-0.5 text-zinc-500 w-16">
-      <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
-      <span class="text-[10px] font-medium">Local</span>
-    </button>
-  </nav>
-
-  <!-- FULL-SCREEN NOW PLAYING SHEET -->
-  <div id="player-sheet" class="fixed inset-0 z-40 bg-zinc-950 flex flex-col justify-between px-7 overflow-hidden" style="padding-top: calc(var(--safe-top) + 6px); padding-bottom: calc(var(--safe-bottom) + 12px);">
-    
-    <!-- Animated Fluid Mesh Background -->
-    <div class="fixed inset-0 pointer-events-none z-0 overflow-hidden bg-zinc-950">
-      <div class="mesh-blob-1 absolute -top-24 -left-24 w-[130vw] h-[130vw] rounded-full blur-3xl"></div>
-      <div class="mesh-blob-2 absolute -bottom-24 -right-24 w-[130vw] h-[130vw] rounded-full blur-3xl"></div>
-      <div class="absolute inset-0 bg-black/45 backdrop-blur-2xl"></div>
-    </div>
-
-    <!-- Top Grabber Pill -->
-    <div id="sheet-drag-handle" class="relative z-10 flex flex-col items-center pt-1 pb-2 cursor-pointer">
-      <div class="w-9 h-1.5 rounded-full bg-white/35"></div>
-    </div>
-
-    <!-- COMPACT TOP BAR (Lyrics / Queue Mode) -->
-    <div id="sheet-compact-header" class="hidden relative z-10 flex items-center justify-between gap-3 py-2">
-      <div class="flex items-center gap-3 min-w-0 flex-1">
-        <img id="compact-cover" src="" alt="" class="w-12 h-12 rounded-xl object-cover shadow-lg bg-zinc-900 flex-shrink-0" />
-        <div class="min-w-0 flex-1">
-          <h3 id="compact-title" class="text-[16px] font-bold truncate">Song Title</h3>
-          <p id="compact-artist" class="text-[14px] text-white/65 truncate">Artist Name</p>
-        </div>
-      </div>
-      <button id="compact-like" class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white/80 active:scale-90 transition">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
+    <div class="flex items-center gap-1 pl-2">
+      <button id="mini-like" aria-label="Favorite" class="p-2 text-zinc-300 active:scale-90 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+      </button>
+      <button id="mini-play-pause" aria-label="Play or Pause" class="p-2 text-white active:scale-90 transition">
+        <svg id="mini-play-icon" class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+      <button id="mini-next" aria-label="Next Track" class="p-2 text-white active:scale-90 transition">
+        <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
       </button>
     </div>
 
-    <!-- CENTER STAGE: ARTWORK | SYNCED LYRICS | PLAYING NEXT QUEUE -->
-    <div class="relative z-10 flex-1 flex flex-col justify-center overflow-hidden my-2">
-      
-      <!-- 1. ARTWORK VIEW (YouTube Audio-Only Engine sits invisibly behind the HD cover) -->
+    <div class="absolute bottom-0 left-3 right-3 h-[2px] bg-white/10 rounded-full overflow-hidden">
+      <div id="mini-progress" class="h-full bg-white/80 w-0 transition-all duration-150"></div>
+    </div>
+  </div>
+
+  <!-- Bottom Tab Bar (3 Clean Tabs: Home, Search, Library) -->
+  <nav class="fixed bottom-0 inset-x-0 z-30 bg-[#0d0d0f]/90 backdrop-blur-2xl border-t border-white/10 pb-[env(safe-area-inset-bottom)]">
+    <div class="h-14 flex items-center justify-around">
+      <button data-tab="home" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-[#fa243c] w-24">
+        <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+        <span class="text-[10px] font-medium">Home</span>
+      </button>
+      <button data-tab="search" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-zinc-500 w-24">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+        <span class="text-[10px] font-medium">Search</span>
+      </button>
+      <button data-tab="library" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-zinc-500 w-24">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+        <span class="text-[10px] font-medium">Library</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Full-Screen Apple Music Now Playing Sheet -->
+  <div id="player-sheet" class="fixed inset-0 z-50 bg-black flex flex-col justify-between px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] overflow-hidden">
+    <div class="mesh-bg"></div>
+
+    <!-- Top Drag Handle & PiP Button -->
+    <div class="relative z-10 flex items-center justify-between pt-1 pb-2">
+      <div class="w-9"></div>
+      <div id="sheet-drag-handle" class="flex-1 flex justify-center py-2 cursor-pointer">
+        <div class="w-10 h-1.5 rounded-full bg-white/35"></div>
+      </div>
+      <button id="btn-pip" aria-label="Floating Picture-in-Picture" title="Floating PiP Player" class="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center text-white/80 hover:text-white active:scale-90 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <rect x="3" y="5" width="18" height="14" rx="2"/>
+          <rect x="12" y="11" width="7" height="5" rx="1" fill="currentColor"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Compact Header (Visible when Lyrics or Queue is open) -->
+    <div id="sheet-compact-header" class="relative z-10 hidden flex items-center justify-between gap-3 py-2">
+      <div class="flex items-center gap-3 min-w-0 flex-1">
+        <img id="compact-cover" src="" alt="" class="w-12 h-12 rounded-xl object-cover shadow-lg bg-zinc-800 flex-shrink-0" />
+        <div class="min-w-0 flex-1">
+          <p id="compact-title" class="text-[16px] font-bold truncate">Song Title</p>
+          <button id="compact-artist" class="text-[13px] text-white/75 truncate hover:underline text-left block max-w-full">Artist</button>
+        </div>
+      </div>
+      <button id="compact-like" class="p-2 text-white/80 active:scale-90 transition">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+      </button>
+    </div>
+
+    <!-- Center Dynamic Stage -->
+    <div class="relative z-10 flex-1 flex flex-col justify-center min-h-0 my-1">
       <div id="stage-art" class="flex flex-col items-center justify-center h-full">
-        <div id="sheet-art-box" class="paused relative w-full max-w-[325px] aspect-square rounded-[20px] overflow-hidden bg-zinc-900 border border-white/10">
-          <div id="yt-player-host" class="absolute inset-0 w-full h-full z-0 pointer-events-none"></div>
-          <img id="sheet-cover" src="" alt="" class="relative z-10 w-full h-full object-cover" />
-          <video id="pip-video" class="hidden absolute inset-0 z-20 w-full h-full object-cover rounded-[20px]" playsinline muted></video>
+        <div id="sheet-art-box" class="art-container paused w-full max-w-[315px] aspect-square rounded-[22px] overflow-hidden bg-zinc-900 border border-white/10 relative">
+          <img id="sheet-cover" src="" alt="Album Art" class="w-full h-full object-cover" />
+          <div id="yt-player-host" class="absolute inset-0 w-full h-full"></div>
         </div>
       </div>
 
-      <!-- 2. SYNCED LYRICS VIEW + LIVE TIMING OFFSET BAR -->
-      <div id="stage-lyrics" class="hidden h-full flex flex-col overflow-hidden">
-        <div class="flex items-center justify-between py-1.5 px-1">
-          <div class="inline-flex items-center gap-1 bg-white/10 backdrop-blur-md rounded-full px-2 py-1 text-[11px] font-semibold">
-            <button id="btn-offset-minus" class="px-2 py-0.5 rounded-full hover:bg-white/15 active:scale-90 transition">-0.5s</button>
-            <button id="btn-offset-reset" class="px-1.5 text-white/80 tabular-nums" title="Tap to reset sync offset">0.0s</button>
-            <button id="btn-offset-plus" class="px-2 py-0.5 rounded-full hover:bg-white/15 active:scale-90 transition">+0.5s</button>
+      <div id="stage-lyrics" class="hidden h-full flex flex-col min-h-0">
+        <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10 flex-shrink-0">
+          <div class="flex items-center gap-1 bg-white/10 rounded-lg p-0.5 text-[11px] font-semibold">
+            <button id="btn-offset-minus" class="px-2 py-1 rounded hover:bg-white/15 active:scale-95">-0.5s</button>
+            <button id="btn-offset-reset" class="px-2 py-1 text-white/80">0.0s</button>
+            <button id="btn-offset-plus" class="px-2 py-1 rounded hover:bg-white/15 active:scale-95">+0.5s</button>
           </div>
-          <button id="btn-lyrics-search" class="px-2.5 py-1 rounded-full bg-white/10 text-[11px] font-semibold text-white/85 flex items-center gap-1 active:scale-90 transition">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path stroke-linecap="round" d="M21 21l-4.35-4.35"/></svg>
+          <button id="btn-lyrics-search" class="px-2.5 py-1 rounded-lg bg-white/10 text-[11px] font-semibold text-white/90 hover:bg-white/20 active:scale-95 transition">
             Fix Sync / Match
           </button>
         </div>
 
-        <div id="lyrics-scroll-area" class="flex-1 overflow-y-auto no-scrollbar py-6 space-y-6 text-left">
-          <p class="text-white/50 text-lg font-bold text-center mt-20">Loading lyrics...</p>
+        <div id="lyrics-scroll-area" class="lyrics-mask flex-1 overflow-y-auto no-scrollbar py-12 space-y-6 text-left">
+          <p class="text-white/40 text-2xl font-bold">No lyrics loaded</p>
         </div>
       </div>
 
-      <!-- 3. PLAYING NEXT QUEUE VIEW -->
-      <div id="stage-queue" class="hidden h-full flex flex-col overflow-hidden pt-2">
-        <div class="flex items-center justify-between pb-3">
-          <span class="text-sm font-bold text-white">Playing Next</span>
-          <div class="flex gap-2">
-            <button id="btn-shuffle" class="px-3.5 py-1.5 rounded-lg bg-white/10 text-white/70 text-xs font-semibold flex items-center gap-1.5 transition">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+      <div id="stage-queue" class="hidden h-full flex flex-col min-h-0">
+        <div class="flex items-center justify-between pb-3 flex-shrink-0">
+          <div class="flex items-center gap-2">
+            <button id="btn-shuffle" class="px-3.5 py-1.5 rounded-lg bg-white/10 text-xs font-semibold text-white/70 flex items-center gap-1.5 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
               Shuffle
             </button>
-            <button id="btn-repeat" class="px-3.5 py-1.5 rounded-lg bg-white/10 text-white/70 text-xs font-semibold flex items-center gap-1.5 transition">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            <button id="btn-repeat" class="px-3.5 py-1.5 rounded-lg bg-white/10 text-xs font-semibold text-white/70 flex items-center gap-1.5 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
               <span id="repeat-label">Repeat</span>
             </button>
           </div>
+          <button id="btn-clear-queue" class="px-3 py-1.5 rounded-lg bg-white/10 text-xs font-semibold text-rose-400 active:scale-95 transition">
+            Clear
+          </button>
         </div>
+        <h3 class="text-xs font-bold uppercase tracking-wider text-white/50 mb-2 flex-shrink-0">Playing Next</h3>
         <div id="sheet-queue-list" class="flex-1 overflow-y-auto no-scrollbar divide-y divide-white/10"></div>
       </div>
-
     </div>
 
-    <!-- BOTTOM CONTROLS -->
+    <!-- Bottom Controls -->
     <div class="relative z-10 space-y-4">
-
       <div id="sheet-standard-meta" class="flex items-center justify-between gap-3">
         <div class="min-w-0 flex-1">
-          <h2 id="sheet-title" class="text-[21px] font-bold tracking-tight truncate">Song Title</h2>
-          <p id="sheet-artist" class="text-[17px] text-white/65 truncate">Artist Name</p>
+          <h2 id="sheet-title" class="text-[21px] font-bold tracking-tight truncate">Not Playing</h2>
+          <button id="sheet-artist" class="text-[16px] text-white/75 truncate hover:underline text-left block max-w-full">—</button>
         </div>
-        <button id="sheet-like" class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white/80 active:scale-90 transition" aria-label="Favorite">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
-        </button>
+        <div class="flex items-center gap-1.5 flex-shrink-0">
+          <button id="sheet-like" aria-label="Favorite" class="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center text-white active:scale-90 transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+          </button>
+          <button id="sheet-more" aria-label="More Options" class="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center text-white active:scale-90 transition">
+            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+          </button>
+        </div>
       </div>
 
-      <!-- Scrubber -->
-      <div class="space-y-1">
-        <input id="seek-slider" type="range" min="0" max="100" value="0" class="am-slider w-full" />
-        <div class="flex justify-between text-[11px] font-semibold text-white/50 tabular-nums">
+      <div class="space-y-1.5">
+        <input id="seek-slider" type="range" min="0" max="100" value="0" step="0.1" class="apple-slider w-full" />
+        <div class="flex justify-between text-[11px] font-medium text-white/50 tabular-nums">
           <span id="time-current">0:00</span>
+          <span id="audio-badge" class="px-1.5 py-0.5 rounded bg-white/10 text-[9px] font-bold tracking-wider text-white/75">AUDIO</span>
           <span id="time-remaining">-0:00</span>
         </div>
       </div>
 
-      <!-- Transport -->
       <div class="flex items-center justify-around py-1">
-        <button id="btn-prev" class="p-3 rounded-full text-white active:bg-white/15 active:scale-90 transition" aria-label="Rewind">
-          <svg class="w-9 h-9" fill="currentColor" viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z"/></svg>
+        <button id="btn-prev" aria-label="Previous" class="p-3 text-white active:scale-75 transition">
+          <svg class="w-9 h-9" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
         </button>
-        <button id="btn-play-pause" class="p-3 rounded-full text-white active:bg-white/15 active:scale-90 transition" aria-label="Play or Pause">
+        <button id="btn-play-pause" aria-label="Play Pause" class="p-3 text-white active:scale-75 transition">
           <svg id="sheet-play-icon" class="w-12 h-12" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
         </button>
-        <button id="btn-next" class="p-3 rounded-full text-white active:bg-white/15 active:scale-90 transition" aria-label="Fast Forward">
-          <svg class="w-9 h-9" fill="currentColor" viewBox="0 0 24 24"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg>
+        <button id="btn-next" aria-label="Next" class="p-3 text-white active:scale-75 transition">
+          <svg class="w-9 h-9" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
         </button>
       </div>
 
-      <!-- Volume -->
       <div class="flex items-center gap-3 px-1">
-        <svg class="w-4 h-4 text-white/50 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M7 9v6h4l5 5V4l-5 5H7z"/></svg>
-        <input id="volume-slider" type="range" min="0" max="1" step="0.02" value="1" class="am-slider flex-1" />
+        <svg class="w-3.5 h-3.5 text-white/50 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M7 9v6h4l5 5V4l-5 5H7z"/></svg>
+        <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="1" class="apple-slider w-full" />
         <svg class="w-4 h-4 text-white/50 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
       </div>
 
-      <!-- Mode Bar: Lyrics | PiP Floating Window | Audio Quality | Queue -->
-      <div class="flex items-center justify-between px-2 pt-1">
-        <button id="btn-mode-lyrics" class="p-2.5 rounded-xl text-white/60 hover:text-white active:scale-90 transition" aria-label="Synced Lyrics">
-          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM8 14H6v-2h2v2zm0-3H6V9h2v2zm0-3H6V6h2v2zm7 6h-5v-2h5v2zm3-3h-8V9h8v2zm0-3h-8V6h8v2z"/></svg>
+      <div class="flex items-center justify-around pt-1">
+        <button id="btn-mode-lyrics" aria-label="Lyrics" class="p-2.5 rounded-xl text-white/60 hover:text-white transition">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
         </button>
-
-        <button id="btn-pip" class="p-2.5 rounded-xl text-white/60 hover:text-white active:scale-90 transition" aria-label="Picture in Picture">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="11" y="11" width="9" height="7" rx="1" fill="currentColor"/></svg>
-        </button>
-
-        <div id="audio-badge" class="px-2.5 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-white/70 uppercase">
-          320KBPS AAC
-        </div>
-
-        <button id="btn-mode-queue" class="p-2.5 rounded-xl text-white/60 hover:text-white active:scale-90 transition" aria-label="Playing Next">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
+        <button id="btn-mode-queue" aria-label="Queue" class="p-2.5 rounded-xl text-white/60 hover:text-white transition">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
         </button>
       </div>
-
     </div>
   </div>
 
-  <!-- Manual Lyrics Version Picker Modal -->
-  <div id="lyrics-picker-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-5">
-    <div class="w-full max-w-sm rounded-2xl bg-zinc-900 border border-white/10 p-5 space-y-3.5 max-h-[75vh] flex flex-col">
-      <div class="flex items-center justify-between">
-        <h3 class="text-base font-bold">Select Synced Lyrics</h3>
-        <button id="btn-close-lyrics-picker" class="text-[#fa243c] font-semibold text-sm">Close</button>
+  <!-- Track Action Bottom Sheet (Play Next, Add to Queue, Favorite, Go to Artist) -->
+  <div id="track-action-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end justify-center p-4">
+    <div class="w-full max-w-md rounded-3xl bg-[#1c1c1e] border border-white/10 p-5 space-y-4">
+      <div class="flex items-center gap-3 pb-3 border-b border-white/10">
+        <img id="action-track-cover" src="" alt="" class="w-12 h-12 rounded-xl object-cover bg-zinc-800" />
+        <div class="min-w-0 flex-1">
+          <p id="action-track-title" class="text-sm font-bold text-white truncate">Song Title</p>
+          <p id="action-track-artist" class="text-xs text-zinc-400 truncate">Artist</p>
+        </div>
       </div>
-      <input id="lyrics-picker-input" type="search" placeholder="Search song title or artist..."
-        class="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none" />
+
+      <div class="divide-y divide-white/10 text-sm font-medium">
+        <button id="action-play-next" class="w-full py-3 flex items-center gap-3 text-left text-white active:opacity-70">
+          <svg class="w-5 h-5 text-[#fa243c]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
+          Play Next
+        </button>
+        <button id="action-add-queue" class="w-full py-3 flex items-center gap-3 text-left text-white active:opacity-70">
+          <svg class="w-5 h-5 text-zinc-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+          Add to Queue
+        </button>
+        <button id="action-toggle-fav" class="w-full py-3 flex items-center gap-3 text-left text-white active:opacity-70">
+          <svg class="w-5 h-5 text-[#fa243c]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+          <span id="action-fav-label">Add to Favorites</span>
+        </button>
+        <button id="action-go-artist" class="w-full py-3 flex items-center gap-3 text-left text-white active:opacity-70">
+          <svg class="w-5 h-5 text-zinc-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+          Go to Artist
+        </button>
+      </div>
+
+      <button id="btn-close-track-action" class="w-full py-2.5 rounded-xl bg-white/10 font-semibold text-sm text-white">Cancel</button>
+    </div>
+  </div>
+
+  <!-- About ByteMusic Modal -->
+  <div id="about-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-lg flex items-center justify-center p-5">
+    <div class="w-full max-w-sm rounded-3xl bg-[#1c1c1e] border border-white/10 p-6 space-y-5 text-center">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-[#fa243c] to-purple-700 flex items-center justify-center shadow-xl">
+        <svg class="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+      </div>
+      <div class="space-y-1">
+        <h3 class="text-xl font-extrabold tracking-tight">ByteMusic</h3>
+        <p class="text-xs font-semibold uppercase tracking-widest text-[#fa243c]">Version 19 • Progressive Web App</p>
+      </div>
+      <p class="text-xs text-zinc-300 leading-relaxed">
+        An Apple Music–inspired progressive web music player engineered for mobile Safari &amp; Lock Screen playback, featuring 320kbps AAC audio, live time-synced lyrics, artist discographies, and floating Picture-in-Picture.
+      </p>
+      <div class="p-3.5 rounded-2xl bg-black/40 border border-white/10 space-y-1">
+        <p class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">Designed &amp; Developed By</p>
+        <p class="text-base font-bold text-white">Aqil Danish</p>
+        <p class="text-[11px] text-zinc-400">Built with Vanilla JS, Tailwind CSS &amp; Cloudflare Workers</p>
+      </div>
+      <button id="btn-close-about" class="w-full py-2.5 rounded-xl bg-[#fa243c] font-semibold text-sm text-white">Done</button>
+    </div>
+  </div>
+
+  <!-- Manual Lyrics Picker Modal -->
+  <div id="lyrics-picker-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-lg flex items-center justify-center p-5">
+    <div class="w-full max-w-sm rounded-3xl bg-[#1c1c1e] border border-white/10 p-5 space-y-4 max-h-[80vh] flex flex-col">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold">Match Synced Lyrics</h3>
+        <button id="btn-close-lyrics-picker" class="text-xs font-semibold text-[#fa243c]">Close</button>
+      </div>
+      <input id="lyrics-picker-input" type="search" placeholder="Search song title & artist..."
+        class="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none" />
       <div id="lyrics-picker-results" class="flex-1 overflow-y-auto no-scrollbar divide-y divide-white/10 text-xs"></div>
     </div>
   </div>
 
   <!-- Settings Modal -->
-  <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-5">
-    <div class="w-full max-w-sm rounded-2xl bg-zinc-900 border border-white/10 p-5 space-y-4">
-      <div class="flex items-center justify-between">
-        <h3 class="text-base font-bold">ByteMusic Settings</h3>
-        <button id="btn-close-settings" class="text-[#fa243c] font-semibold text-sm">Done</button>
+  <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-lg flex items-center justify-center p-5">
+    <div class="w-full max-w-sm rounded-3xl bg-[#1c1c1e] border border-white/10 p-6 space-y-5">
+      <div class="space-y-1">
+        <h3 class="text-lg font-bold">Playback &amp; App Settings</h3>
+        <p class="text-xs text-zinc-400">Configure catalog priority and cache.</p>
       </div>
 
-      <div class="space-y-1.5">
-        <label class="text-xs text-zinc-400">Default Stream Mode</label>
-        <select id="engine-pref-select" class="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none">
-          <option value="hybrid">Dual Search (320kbps AAC + YouTube Live)</option>
-          <option value="youtube">YouTube Audio Only</option>
+      <div class="space-y-2">
+        <label class="text-xs font-semibold text-zinc-300">Default Playback Priority</label>
+        <select id="engine-pref-select" class="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none">
+          <option value="hybrid">Dual Search (Official 320kbps + YouTube)</option>
+          <option value="youtube">YouTube Audio Priority</option>
         </select>
       </div>
 
-      <div class="space-y-1.5">
-        <label class="text-xs text-zinc-400">Optional YouTube Data API v3 Key</label>
-        <input id="yt-api-key-input" type="password" placeholder="Leave blank to use free Cloudflare Edge search"
-          class="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none" />
-        <p class="text-[11px] text-zinc-500">Zero key needed by default. Add a personal free Google API key only if you want a personal backup.</p>
+      <div class="space-y-2">
+        <label class="text-xs font-semibold text-zinc-300">Optional YouTube Data API v3 Key</label>
+        <input id="yt-api-key-input" type="text" placeholder="AIzaSy... (Leave blank for built-in search)"
+          class="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none" />
       </div>
 
       <button id="btn-force-update" class="w-full py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-white active:bg-white/20 transition">
-        Reload & Clear App Cache (v18)
+        Reload &amp; Clear App Cache (v19)
       </button>
+      <button id="btn-close-settings" class="w-full py-2.5 rounded-xl bg-[#fa243c] font-semibold text-sm">Done</button>
     </div>
   </div>
 
-  <!-- Toast -->
-  <div id="toast" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-900/95 backdrop-blur-xl border border-white/15 text-xs font-semibold text-white shadow-xl opacity-0 pointer-events-none transition-opacity duration-300"></div>
+  <div id="toast" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-800/95 border border-white/10 text-xs font-medium text-white shadow-xl opacity-0 pointer-events-none transition-opacity duration-300"></div>
 
-  <!-- Modular Scripts -->
-  <script src="api.js?v=18"></script>
-  <script src="app.js?v=18"></script>
+  <script src="api.js?v=19"></script>
+  <script src="lyrics.js?v=19"></script>
+  <script src="player.js?v=19"></script>
+  <script src="ui.js?v=19"></script>
 </body>
 </html>
