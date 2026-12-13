@@ -3,6 +3,7 @@
     FALLBACK_COVER,
     fetchHdArtwork,
     fetchTrendingTopPicks,
+    resolveYoutubeAudioStream,
     searchDualCatalog,
     searchTracks,
     fetchLyrics,
@@ -43,7 +44,7 @@
   const pipVideo = document.getElementById('pip-video');
 
   // ==========================================
-  // 1. iOS AUDIO SESSION API (Enables Background & Lock-Screen Playback for AAC)
+  // 1. iOS AUDIO SESSION API (Enables Background & Lock-Screen Playback)
   // ==========================================
   function activateIosPlaybackSession() {
     try {
@@ -59,7 +60,7 @@
   });
 
   // ==========================================
-  // 2. YOUTUBE AUDIO-ONLY ENGINE (Pre-warmed on Search for Instant Mobile Tap)
+  // 2. YOUTUBE FALLBACK ENGINE
   // ==========================================
   function loadYoutubeSdk() {
     return new Promise((resolve) => {
@@ -122,7 +123,7 @@
           },
           onError: () => {
             if (state.activeEngine === 'youtube') {
-              showToast('YouTube track unavailable for embed—skipping');
+              showToast('YouTube track unavailable—skipping');
               setTimeout(playNext, 900);
             }
           }
@@ -259,7 +260,7 @@
         <div class="space-y-1">
           <div class="flex items-center justify-between">
             <h2 class="text-base font-bold tracking-tight text-white">YouTube Audio — Live & Covers</h2>
-            <span class="px-2 py-0.5 rounded bg-red-500/15 text-[10px] font-bold tracking-wider text-red-400">SCREEN ON</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-[10px] font-bold tracking-wider text-emerald-400">M4A BACKGROUND</span>
           </div>
           <div id="search-sec-youtube" class="divide-y divide-white/10"></div>
         </div>
@@ -301,7 +302,6 @@
     statusEl.textContent = `Searching Official & YouTube Audio for "${query}"...`;
     statusEl.classList.remove('hidden');
 
-    // Pre-warm YouTube IFrame player while searching so tapping a YouTube result is instant & synchronous
     ensureYtPlayer();
 
     if (state.enginePref === 'youtube') {
@@ -319,13 +319,26 @@
   // ==========================================
   async function playTrackFromList(list, index) {
     activateIosPlaybackSession();
-    const targetTrack = list[index];
-    if (targetTrack && targetTrack.source !== 'youtube' && audio.paused) {
-      audio.load();
-    }
+    // Synchronously bless <audio> inside user tap gesture for ALL tracks (including YouTube M4A)
+    if (audio.paused) audio.load();
     state.queue = [...list];
     state.currentIndex = index;
     await startCurrentTrack();
+  }
+
+  async function startYoutubeFallbackIframe(track, badgeEl) {
+    audio.pause();
+    state.activeEngine = 'youtube';
+    syncStageVisibility();
+    badgeEl.textContent = 'YOUTUBE (SCREEN ON)';
+
+    if (state.ytReady && state.ytPlayer) {
+      state.ytPlayer.setVolume(Math.round(audio.volume * 100));
+      state.ytPlayer.loadVideoById(track.id);
+    } else {
+      state.ytPendingId = track.id;
+      await ensureYtPlayer();
+    }
   }
 
   async function startCurrentTrack() {
@@ -370,19 +383,26 @@
         audio.src = track.isLocal ? track.localUrl : track.streamUrl;
         await audio.play();
       } else {
-        audio.pause();
-        state.activeEngine = 'youtube';
-        syncStageVisibility();
-        badgeEl.textContent = 'YOUTUBE AUDIO (SCREEN ON)';
+        // Attempt direct M4A extraction so YouTube Live/Acoustic plays with screen locked on iOS
+        badgeEl.textContent = 'EXTRACTING M4A...';
+        const ytM4aUrl = await resolveYoutubeAudioStream(track.id);
 
-        if (state.ytReady && state.ytPlayer) {
-          // Synchronous loadVideoById preserves mobile tap-to-play gesture!
-          state.ytPlayer.setVolume(Math.round(audio.volume * 100));
-          state.ytPlayer.loadVideoById(track.id);
+        if (ytM4aUrl) {
+          try {
+            if (state.ytReady && state.ytPlayer?.stopVideo) {
+              try { state.ytPlayer.stopVideo(); } catch (_) {}
+            }
+            state.activeEngine = 'audio';
+            syncStageVisibility();
+            badgeEl.textContent = 'YT M4A • LOCK-SCREEN';
+            audio.src = ytM4aUrl;
+            await audio.play();
+          } catch (_) {
+            // If direct M4A stream is IP-restricted or blocked, seamlessly fall back to IFrame
+            await startYoutubeFallbackIframe(track, badgeEl);
+          }
         } else {
-          state.ytPendingId = track.id;
-          showToast('Starting YouTube Audio...');
-          await ensureYtPlayer();
+          await startYoutubeFallbackIframe(track, badgeEl);
         }
       }
 
@@ -606,7 +626,7 @@
   function toggleFloatingPiP() {
     const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     if (isIos) {
-      showToast('On iPhone, switch apps or lock screen—Official AAC plays in Dynamic Island & Control Center');
+      showToast('On iPhone, lock your screen or switch apps—playback continues in Dynamic Island & Control Center');
       return;
     }
 
@@ -884,7 +904,6 @@
     if (isArt) {
       stageArt.className = 'flex flex-col items-center justify-center h-full';
     } else if (state.activeEngine === 'youtube') {
-      // Keep YouTube player mounted with valid dimensions so mobile browsers don't pause audio in Lyrics/Queue view
       stageArt.className = 'opacity-0 pointer-events-none absolute inset-0 -z-10 flex flex-col items-center justify-center';
     } else {
       stageArt.className = 'hidden flex flex-col items-center justify-center h-full';
@@ -1211,7 +1230,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js?v=13').catch(() => {});
+    navigator.serviceWorker.register('/sw.js?v=14').catch(() => {});
   }
   initTopPicks();
   renderHomeRecent();
