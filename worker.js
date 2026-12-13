@@ -6,10 +6,154 @@ export default {
       return handleYtSearch(request, env, ctx);
     }
 
+    if (url.pathname === '/api/yt-audio') {
+      return handleYtAudio(request, ctx);
+    }
+
     return env.ASSETS.fetch(request);
   }
 };
 
+// ==========================================
+// 1. YOUTUBE AUDIO STREAM RESOLVER (M4A / AAC for iOS Lock-Screen)
+// ==========================================
+async function handleYtAudio(request, ctx) {
+  const url = new URL(request.url);
+  const videoId = (url.searchParams.get('id') || '').trim();
+
+  const corsHeaders = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*'
+  };
+
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+    return new Response(JSON.stringify({ streamUrl: '' }), { status: 400, headers: corsHeaders });
+  }
+
+  const cacheKey = new Request(url.toString(), { method: 'GET' });
+  const cache = caches.default;
+  const cached = await cache.match(cacheKey);
+  if (cached) return cached;
+
+  let streamUrl = '';
+
+  // Source A: Piped Proxied M4A Streams (IP-independent & Range-request friendly)
+  const pipedHosts = [
+    'https://pipedapi.kavin.rocks',
+    'https://pipedapi.tokhmi.xyz',
+    'https://pipedapi.moomoo.me',
+    'https://api.piped.private.coffee'
+  ];
+
+  for (const host of pipedHosts) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      const res = await fetch(`${host}/streams/${videoId}`, { signal: controller.signal });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+
+      const data = await res.json();
+      const m4aStreams = (data.audioStreams || [])
+        .filter((s) => s.url && (s.mimeType?.includes('audio/mp4') || s.format === 'M4A'))
+        .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+
+      if (m4aStreams[0]?.url) {
+        streamUrl = m4aStreams[0].url;
+        break;
+      }
+    } catch (_) {}
+  }
+
+  // Source B: Invidious M4A Adaptive Formats
+  if (!streamUrl) {
+    const invidiousHosts = [
+      'https://inv.nadeko.net',
+      'https://invidious.nerdvpn.de',
+      'https://iv.datura.network'
+    ];
+
+    for (const host of invidiousHosts) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4500);
+        const res = await fetch(`${host}/api/v1/videos/${videoId}`, { signal: controller.signal });
+        clearTimeout(timer);
+        if (!res.ok) continue;
+
+        const data = await res.json();
+        const m4aFormats = (data.adaptiveFormats || [])
+          .filter((f) => f.url && f.type?.includes('audio/mp4'))
+          .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+
+        if (m4aFormats[0]?.url) {
+          streamUrl = m4aFormats[0].url;
+          break;
+        }
+      } catch (_) {}
+    }
+  }
+
+  // Source C: YouTube InnerTube iOS Client M4A (itag 140)
+  if (!streamUrl) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X)'
+        },
+        body: JSON.stringify({
+          context: {
+            client: {
+              clientName: 'IOS',
+              clientVersion: '19.29.1',
+              deviceMake: 'Apple',
+              deviceModel: 'iPhone16,2',
+              hl: 'en',
+              gl: 'US'
+            }
+          },
+          videoId
+        })
+      });
+      clearTimeout(timer);
+
+      if (res.ok) {
+        const data = await res.json();
+        const formats = data?.streamingData?.adaptiveFormats || [];
+        const m4a = formats
+          .filter((f) => f.url && f.mimeType?.includes('audio/mp4'))
+          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+
+        if (m4a[0]?.url) {
+          streamUrl = m4a[0].url;
+        }
+      }
+    } catch (_) {}
+  }
+
+  const response = new Response(JSON.stringify({ streamUrl }), {
+    status: 200,
+    headers: {
+      ...corsHeaders,
+      'Cache-Control': streamUrl ? 'public, max-age=1800, s-maxage=3600' : 'no-store'
+    }
+  });
+
+  if (streamUrl && ctx?.waitUntil) {
+    ctx.waitUntil(cache.put(cacheKey, response.clone()));
+  }
+
+  return response;
+}
+
+// ==========================================
+// 2. YOUTUBE SEARCH ENDPOINT
+// ==========================================
 async function handleYtSearch(request, env, ctx) {
   const url = new URL(request.url);
   const query = (url.searchParams.get('q') || '').trim();
