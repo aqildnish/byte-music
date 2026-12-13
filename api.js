@@ -28,19 +28,11 @@ window.ByteAPI = (() => {
 
   const PIPED_INSTANCES = [
     'https://pipedapi.kavin.rocks',
-    'https://pipedapi.tokhmi.xyz',
-    'https://pipedapi.moomoo.me',
-    'https://api.piped.private.coffee'
-  ];
-
-  const INVIDIOUS_INSTANCES = [
-    'https://inv.nadeko.net',
-    'https://invidious.nerdvpn.de',
-    'https://iv.datura.network'
+    'https://api.piped.private.coffee',
+    'https://pipedapi.tokhmi.xyz'
   ];
 
   const YT_CACHE_KEY = 'bytemusic_yt_search_cache_v1';
-  const ytAudioStreamCache = new Map();
 
   function toHttps(url) {
     if (!url || typeof url !== 'string') return '';
@@ -214,8 +206,12 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 4. YOUTUBE LIVE, ACOUSTIC & COVERS ENGINE + M4A STREAM RESOLVER
+  // 4. YOUTUBE LIVE, ACOUSTIC & COVERS ENGINE
   // ==========================================
+  function getYoutubeProxyStreamUrl(videoId) {
+    return `/api/yt-stream?id=${encodeURIComponent(videoId)}`;
+  }
+
   function getCachedYtSearch(qKey) {
     try {
       const store = JSON.parse(localStorage.getItem(YT_CACHE_KEY) || '{}');
@@ -236,65 +232,6 @@ window.ByteAPI = (() => {
       store[qKey] = { ts: Date.now(), items };
       localStorage.setItem(YT_CACHE_KEY, JSON.stringify(store));
     } catch (_) {}
-  }
-
-  async function resolveYoutubeAudioStream(videoId) {
-    if (!videoId) return '';
-    const cached = ytAudioStreamCache.get(videoId);
-    if (cached && Date.now() - cached.ts < 3600000) {
-      return cached.url;
-    }
-
-    // 1. Try Cloudflare Worker Edge Extractor (/api/yt-audio)
-    try {
-      const res = await fetchWithTimeout(`/api/yt-audio?id=${encodeURIComponent(videoId)}`, 6000);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.streamUrl) {
-          const cleanUrl = toHttps(data.streamUrl);
-          ytAudioStreamCache.set(videoId, { url: cleanUrl, ts: Date.now() });
-          return cleanUrl;
-        }
-      }
-    } catch (_) {}
-
-    // 2. Client-side Piped Mirrors (uses user's residential/mobile IP if edge is rate-limited)
-    for (const host of PIPED_INSTANCES) {
-      try {
-        const res = await fetchWithTimeout(`${host}/streams/${encodeURIComponent(videoId)}`, 5000);
-        if (!res.ok) continue;
-        const data = await res.json();
-        const m4aStreams = (data.audioStreams || [])
-          .filter((s) => s.url && (s.mimeType?.includes('audio/mp4') || s.format === 'M4A'))
-          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-
-        if (m4aStreams[0]?.url) {
-          const cleanUrl = toHttps(m4aStreams[0].url);
-          ytAudioStreamCache.set(videoId, { url: cleanUrl, ts: Date.now() });
-          return cleanUrl;
-        }
-      } catch (_) {}
-    }
-
-    // 3. Client-side Invidious Mirrors
-    for (const host of INVIDIOUS_INSTANCES) {
-      try {
-        const res = await fetchWithTimeout(`${host}/api/v1/videos/${encodeURIComponent(videoId)}`, 5000);
-        if (!res.ok) continue;
-        const data = await res.json();
-        const m4aFormats = (data.adaptiveFormats || [])
-          .filter((f) => f.url && f.type?.includes('audio/mp4'))
-          .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-
-        if (m4aFormats[0]?.url) {
-          const cleanUrl = toHttps(m4aFormats[0].url);
-          ytAudioStreamCache.set(videoId, { url: cleanUrl, ts: Date.now() });
-          return cleanUrl;
-        }
-      } catch (_) {}
-    }
-
-    return '';
   }
 
   async function searchYoutubeTracks(query, customApiKey = '') {
@@ -347,7 +284,7 @@ window.ByteAPI = (() => {
     if (!tracks.length) {
       for (const host of PIPED_INSTANCES) {
         try {
-          const res = await fetchWithTimeout(`${host}/search?q=${encodeURIComponent(query)}&filter=videos`, 6000);
+          const res = await fetchWithTimeout(`${host}/search?q=${encodeURIComponent(query)}&filter=videos`, 5000);
           if (!res.ok) continue;
           const data = await res.json();
           const items = (data.items || []).filter((i) => i.url?.includes('/watch?v='));
@@ -476,7 +413,7 @@ window.ByteAPI = (() => {
     fetchTrendingTopPicks,
     searchOfficialTracks,
     searchYoutubeTracks,
-    resolveYoutubeAudioStream,
+    getYoutubeProxyStreamUrl,
     searchDualCatalog,
     searchTracks,
     fetchLyrics,
