@@ -28,8 +28,10 @@
     recent: JSON.parse(localStorage.getItem('bytemusic_recent') || '[]'),
     topPicks: JSON.parse(localStorage.getItem('bytemusic_top_picks') || '[]'),
     localTracks: [],
+    audioCtx: null,
     pipCanvas: null,
     pipImg: null,
+    pipImgClean: false,
     pipInterval: null
   };
 
@@ -37,7 +39,28 @@
   const pipVideo = document.getElementById('pip-video');
 
   // ==========================================
-  // 1. YOUTUBE FALLBACK PLAYER INITIALIZATION
+  // 1. iOS PWA AUDIO SESSION UNLOCK (Locks AVAudioSession to "Playback")
+  // ==========================================
+  function unlockIosAudioSession() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!state.audioCtx) state.audioCtx = new Ctx();
+      if (state.audioCtx.state === 'suspended') state.audioCtx.resume();
+      const buf = state.audioCtx.createBuffer(1, 1, 22050);
+      const src = state.audioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(state.audioCtx.destination);
+      src.start(0);
+    } catch (_) {}
+  }
+
+  ['touchstart', 'click'].forEach(evt => {
+    document.addEventListener(evt, unlockIosAudioSession, { once: true, passive: true });
+  });
+
+  // ==========================================
+  // 2. LAZY YOUTUBE FALLBACK PLAYER (Only loads when needed)
   // ==========================================
   function initYtPlayer() {
     if (state.ytPlayer || !window.YT?.Player) return;
@@ -72,18 +95,15 @@
     });
   }
 
-  window.onYouTubeIframeAPIReady = initYtPlayer;
-  if (window.YT?.Player) initYtPlayer();
-
   // ==========================================
-  // 2. HELPERS & DYNAMIC TOP PICKS
+  // 3. HELPERS & DYNAMIC TOP PICKS
   // ==========================================
   function showToast(msg) {
     const t = document.getElementById('toast');
     t.textContent = msg;
     t.classList.remove('opacity-0');
     clearTimeout(t._timer);
-    t._timer = setTimeout(() => t.classList.add('opacity-0'), 2300);
+    t._timer = setTimeout(() => t.classList.add('opacity-0'), 2400);
   }
 
   function formatTime(sec) {
@@ -172,16 +192,8 @@
   }
 
   // ==========================================
-  // 3. PLAYBACK, BACKGROUND SESSION & HD ARTWORK
+  // 4. PLAYBACK & CONTINUOUS iOS LOCK-SCREEN SESSION
   // ==========================================
-  function stopAllPlayback() {
-    audio.pause();
-    stopYtProgressLoop();
-    if (state.ytReady && state.ytPlayer?.stopVideo) {
-      try { state.ytPlayer.stopVideo(); } catch (_) {}
-    }
-  }
-
   async function playTrackFromList(list, index) {
     state.queue = [...list];
     state.currentIndex = index;
@@ -192,7 +204,11 @@
     const track = state.queue[state.currentIndex];
     if (!track) return;
 
-    stopAllPlayback();
+    unlockIosAudioSession();
+    stopYtProgressLoop();
+
+    // Register MediaSession synchronously BEFORE awaiting audio.play() so iOS keeps Lock-Screen controls bound
+    setupMediaSession(track);
     updatePlayerUI(track);
     renderSheetQueue();
     updateOffsetLabel(track);
@@ -202,7 +218,6 @@
       fetchHdArtwork(track.title, track.artist, track.cover).then((hdUrl) => {
         if (!hdUrl || hdUrl === track.cover) return;
         const preloader = new Image();
-        preloader.crossOrigin = 'Anonymous';
         preloader.onload = () => {
           track.cover = hdUrl;
           track.isHdUpgraded = true;
@@ -219,19 +234,21 @@
 
     const badgeEl = document.getElementById('audio-badge');
     try {
-      if (track.isLocal) {
+      if (track.isLocal || (track.source === 'saavn' && track.streamUrl)) {
+        if (state.ytReady && state.ytPlayer?.stopVideo) {
+          try { state.ytPlayer.stopVideo(); } catch (_) {}
+        }
         state.activeEngine = 'audio';
-        badgeEl.textContent = 'LOSSLESS • LOCAL';
-        audio.src = track.localUrl;
-        await audio.play();
-      } else if (track.source === 'saavn' && track.streamUrl) {
-        state.activeEngine = 'audio';
-        badgeEl.textContent = '320KBPS AAC • BG READY';
-        audio.src = track.streamUrl;
+        badgeEl.textContent = track.isLocal ? 'LOSSLESS • LOCAL' : '320KBPS AAC • LOCK-SCREEN READY';
+
+        // Assign src directly without calling audio.pause() so iOS never drops the background audio session
+        audio.src = track.isLocal ? track.localUrl : track.streamUrl;
         await audio.play();
       } else {
+        audio.pause();
         state.activeEngine = 'youtube';
         badgeEl.textContent = 'YOUTUBE STREAM';
+        if (!state.ytPlayer) initYtPlayer();
         if (!state.ytReady) {
           showToast('Initializing player...');
           await new Promise(r => setTimeout(r, 1200));
@@ -246,7 +263,7 @@
 
       state.isPlaying = true;
       updatePlayStateUI();
-      setupMediaSession(track);
+      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
     } catch (err) {
       showToast(err.message || 'Tap play to start');
       state.isPlaying = false;
@@ -257,6 +274,7 @@
   function togglePlay() {
     const track = state.queue[state.currentIndex];
     if (!track) return;
+    unlockIosAudioSession();
     if (state.activeEngine === 'youtube' && state.ytReady) {
       if (state.isPlaying) state.ytPlayer.pauseVideo();
       else state.ytPlayer.playVideo();
@@ -309,10 +327,13 @@
     document.getElementById('time-remaining').textContent = `-${formatTime(dur ? dur - cur : 0)}`;
     syncLyricsHighlight(cur);
 
-    // Keep OS Lock-Screen & Background MediaSession progress synced
     if ('mediaSession' in navigator && dur > 0 && cur <= dur) {
       try {
-        navigator.mediaSession.setPositionState({ duration: dur, playbackRate: 1, position: cur });
+        navigator.mediaSession.setPositionState({
+          duration: dur,
+          playbackRate: state.isPlaying ? 1 : 0,
+          position: cur
+        });
       } catch (_) {}
     }
   }
@@ -364,111 +385,169 @@
     navigator.mediaSession.setActionHandler('pause', togglePlay);
     navigator.mediaSession.setActionHandler('previoustrack', playPrev);
     navigator.mediaSession.setActionHandler('nexttrack', playNext);
+    navigator.mediaSession.setActionHandler('seekbackward', (d) => {
+      if (state.activeEngine === 'audio') audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10));
+    });
+    navigator.mediaSession.setActionHandler('seekforward', (d) => {
+      if (state.activeEngine === 'audio' && audio.duration) audio.currentTime = Math.min(audio.duration, audio.currentTime + (d.seekOffset || 10));
+    });
     navigator.mediaSession.setActionHandler('seekto', (d) => {
       if (d.seekTime != null && state.activeEngine === 'audio') audio.currentTime = d.seekTime;
     });
   }
 
   // ==========================================
-  // 4. FLOATING PICTURE-IN-PICTURE (PiP) WINDOW
+  // 5. iOS WEBKIT PICTURE-IN-PICTURE (Synchronous Gesture + Audio-Backed Stream)
   // ==========================================
   function renderPipFrame() {
     if (!state.pipCanvas) return;
     const ctx = state.pipCanvas.getContext('2d');
     const w = 512, h = 512;
 
-    // Background dark gradient
-    ctx.fillStyle = '#09090b';
+    // Rich Apple Music gradient backdrop (never taints canvas even if image CORS fails)
+    const bg = ctx.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, '#fa243c');
+    bg.addColorStop(0.5, '#3b0764');
+    bg.addColorStop(1, '#09090b');
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // Draw HD Cover Art
-    if (state.pipImg && state.pipImg.complete && state.pipImg.naturalWidth > 0) {
-      ctx.save();
-      ctx.globalAlpha = 0.88;
-      ctx.drawImage(state.pipImg, 0, 0, w, h);
-      ctx.restore();
+    // Draw CORS-safe cover art if available
+    if (state.pipImgClean && state.pipImg && state.pipImg.complete && state.pipImg.naturalWidth > 0) {
+      try {
+        ctx.save();
+        ctx.globalAlpha = 0.9;
+        ctx.drawImage(state.pipImg, 0, 0, w, h);
+        ctx.restore();
+      } catch (_) {
+        state.pipImgClean = false;
+      }
     }
 
-    // Bottom dark scrim for crisp text & synced lyrics
-    const grad = ctx.createLinearGradient(0, 180, 0, h);
-    grad.addColorStop(0, 'rgba(0,0,0,0.05)');
-    grad.addColorStop(0.55, 'rgba(0,0,0,0.72)');
-    grad.addColorStop(1, 'rgba(0,0,0,0.94)');
+    const grad = ctx.createLinearGradient(0, 160, 0, h);
+    grad.addColorStop(0, 'rgba(0,0,0,0.08)');
+    grad.addColorStop(0.5, 'rgba(0,0,0,0.72)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.95)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
     const track = state.queue[state.currentIndex];
     if (track) {
-      // Active Synced Lyric Line in center-bottom
       const activeLyric = state.activeLyricIdx >= 0 && state.lyrics[state.activeLyricIdx]
         ? state.lyrics[state.activeLyricIdx].text
         : '';
       if (activeLyric) {
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 26px -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillText(activeLyric.slice(0, 34), 28, 375);
+        ctx.fillText(activeLyric.slice(0, 32), 28, 365);
       }
 
-      // Song Title & Artist
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.fillText(track.title.slice(0, 30), 28, 432);
+      ctx.fillText(track.title.slice(0, 28), 28, 426);
 
-      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
       ctx.font = '600 18px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.fillText(track.artist.slice(0, 36), 28, 462);
+      ctx.fillText(track.artist.slice(0, 34), 28, 458);
 
-      // Live Progress Bar
       const cur = state.activeEngine === 'youtube' ? (state.ytPlayer?.getCurrentTime?.() || 0) : audio.currentTime;
       const dur = state.activeEngine === 'youtube' ? (state.ytPlayer?.getDuration?.() || 1) : (audio.duration || 1);
       const pct = Math.min(1, Math.max(0, cur / dur));
 
       ctx.fillStyle = 'rgba(255,255,255,0.25)';
-      ctx.fillRect(28, 484, w - 56, 6);
+      ctx.fillRect(28, 482, w - 56, 6);
       ctx.fillStyle = '#fa243c';
-      ctx.fillRect(28, 484, (w - 56) * pct, 6);
+      ctx.fillRect(28, 482, (w - 56) * pct, 6);
     }
   }
 
-  async function toggleFloatingPiP() {
-    try {
-      if (document.pictureInPictureElement) {
-        await document.exitPictureInPicture();
-        return;
-      }
-      if (!state.pipCanvas) {
-        state.pipCanvas = document.createElement('canvas');
-        state.pipCanvas.width = 512;
-        state.pipCanvas.height = 512;
-      }
-      renderPipFrame();
+  function cleanupPip() {
+    clearInterval(state.pipInterval);
+    state.pipInterval = null;
+    pipVideo.classList.add('hidden');
+  }
 
-      if (!pipVideo.srcObject && state.pipCanvas.captureStream) {
-        pipVideo.srcObject = state.pipCanvas.captureStream(10);
-      }
-      await pipVideo.play();
+  function toggleFloatingPiP() {
+    // 1. Exit PiP if already active
+    if (document.pictureInPictureElement) {
+      document.exitPictureInPicture().catch(() => {});
+      cleanupPip();
+      return;
+    }
+    if (pipVideo.webkitPresentationMode === 'picture-in-picture') {
+      pipVideo.webkitSetPresentationMode('inline');
+      cleanupPip();
+      return;
+    }
 
-      clearInterval(state.pipInterval);
-      state.pipInterval = setInterval(renderPipFrame, 250);
+    // 2. Ensure Artwork stage is visible so iOS WebKit sees an on-screen <video>
+    if (state.sheetMode !== 'art') setSheetMode('art');
+    unlockIosAudioSession();
 
-      if (pipVideo.requestPictureInPicture) {
-        await pipVideo.requestPictureInPicture();
-        showToast('Floating PiP active across apps');
-      } else if (pipVideo.webkitSupportsPresentationMode && pipVideo.webkitSupportsPresentationMode('picture-in-picture')) {
-        pipVideo.webkitSetPresentationMode('picture-in-picture');
-        showToast('Floating PiP active across apps');
-      } else {
-        showToast('Background audio active when switching apps');
+    if (!state.pipCanvas) {
+      state.pipCanvas = document.createElement('canvas');
+      state.pipCanvas.width = 512;
+      state.pipCanvas.height = 512;
+    }
+    renderPipFrame();
+
+    if (!pipVideo.srcObject && state.pipCanvas.captureStream) {
+      const stream = state.pipCanvas.captureStream(15);
+      // Attach silent AudioContext track so iOS WebKit recognizes this as a PiP-eligible media stream
+      if (state.audioCtx && state.audioCtx.createMediaStreamDestination) {
+        try {
+          const dest = state.audioCtx.createMediaStreamDestination();
+          const osc = state.audioCtx.createOscillator();
+          const gain = state.audioCtx.createGain();
+          gain.gain.value = 0;
+          osc.connect(gain);
+          gain.connect(dest);
+          osc.start();
+          const audioTrack = dest.stream.getAudioTracks()[0];
+          if (audioTrack) stream.addTrack(audioTrack);
+        } catch (_) {}
       }
-    } catch (_) {
-      showToast('Background audio active—switch apps anytime');
+      pipVideo.srcObject = stream;
+    }
+
+    pipVideo.classList.remove('hidden');
+    clearInterval(state.pipInterval);
+    state.pipInterval = setInterval(renderPipFrame, 250);
+
+    // Call play() WITHOUT await so the synchronous iOS user-gesture token is preserved!
+    pipVideo.play().catch(() => {});
+
+    const enterPip = () => {
+      try {
+        if (pipVideo.webkitSupportsPresentationMode && pipVideo.webkitSupportsPresentationMode('picture-in-picture')) {
+          pipVideo.webkitSetPresentationMode('picture-in-picture');
+          showToast('Floating PiP active');
+        } else if (pipVideo.requestPictureInPicture) {
+          pipVideo.requestPictureInPicture().then(() => showToast('Floating PiP active')).catch(() => cleanupPip());
+        } else {
+          cleanupPip();
+          showToast('PiP not supported in this view—lock-screen audio is active');
+        }
+      } catch (_) {
+        cleanupPip();
+        showToast('Lock-screen audio is active');
+      }
+    };
+
+    if (pipVideo.readyState >= 1) {
+      enterPip();
+    } else {
+      pipVideo.addEventListener('loadedmetadata', enterPip, { once: true });
     }
   }
 
-  pipVideo.addEventListener('leavepictureinpicture', () => clearInterval(state.pipInterval));
+  pipVideo.addEventListener('leavepictureinpicture', cleanupPip);
+  pipVideo.addEventListener('webkitpresentationmodechanged', () => {
+    if (pipVideo.webkitPresentationMode !== 'picture-in-picture') cleanupPip();
+  });
 
   // ==========================================
-  // 5. FLUID MESH COLOR & COVER HELPERS
+  // 6. FLUID MESH COLOR & COVER HELPERS
   // ==========================================
   function applyCoverImages(coverUrl) {
     const src = coverUrl || FALLBACK_COVER;
@@ -476,45 +555,52 @@
     document.getElementById('sheet-cover').src = src;
     document.getElementById('compact-cover').src = src;
 
+    state.pipImgClean = false;
     const img = new Image();
     img.crossOrigin = 'Anonymous';
+    img.onload = () => {
+      state.pipImg = img;
+      state.pipImgClean = true;
+      updateMeshColors(img);
+    };
+    img.onerror = () => {
+      state.pipImgClean = false;
+      document.documentElement.style.setProperty('--c1', '250, 36, 60');
+      document.documentElement.style.setProperty('--c2', '88, 28, 135');
+    };
     img.src = src;
-    state.pipImg = img;
-    updateMeshColors(img);
   }
 
   function updateMeshColors(img) {
-    img.onload = () => {
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = 24;
-        canvas.height = 24;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, 24, 24);
-        const data = ctx.getImageData(0, 0, 24, 24).data;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 24;
+      canvas.height = 24;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, 24, 24);
+      const data = ctx.getImageData(0, 0, 24, 24).data;
 
-        let r1 = 0, g1 = 0, b1 = 0, c1 = 0;
-        let r2 = 0, g2 = 0, b2 = 0, c2 = 0;
+      let r1 = 0, g1 = 0, b1 = 0, c1 = 0;
+      let r2 = 0, g2 = 0, b2 = 0, c2 = 0;
 
-        for (let i = 0; i < data.length; i += 16) {
-          const max = Math.max(data[i], data[i+1], data[i+2]);
-          const min = Math.min(data[i], data[i+1], data[i+2]);
-          if (max > 35 && min < 225) {
-            if (i < data.length / 2) { r1 += data[i]; g1 += data[i+1]; b1 += data[i+2]; c1++; }
-            else { r2 += data[i]; g2 += data[i+1]; b2 += data[i+2]; c2++; }
-          }
+      for (let i = 0; i < data.length; i += 16) {
+        const max = Math.max(data[i], data[i+1], data[i+2]);
+        const min = Math.min(data[i], data[i+1], data[i+2]);
+        if (max > 35 && min < 225) {
+          if (i < data.length / 2) { r1 += data[i]; g1 += data[i+1]; b1 += data[i+2]; c1++; }
+          else { r2 += data[i]; g2 += data[i+1]; b2 += data[i+2]; c2++; }
         }
-        if (c1 > 0) document.documentElement.style.setProperty('--c1', `${Math.round(r1/c1)}, ${Math.round(g1/c1)}, ${Math.round(b1/c1)}`);
-        if (c2 > 0) document.documentElement.style.setProperty('--c2', `${Math.round(r2/c2)}, ${Math.round(g2/c2)}, ${Math.round(b2/c2)}`);
-      } catch (_) {
-        document.documentElement.style.setProperty('--c1', '250, 36, 60');
-        document.documentElement.style.setProperty('--c2', '88, 28, 135');
       }
-    };
+      if (c1 > 0) document.documentElement.style.setProperty('--c1', `${Math.round(r1/c1)}, ${Math.round(g1/c1)}, ${Math.round(b1/c1)}`);
+      if (c2 > 0) document.documentElement.style.setProperty('--c2', `${Math.round(r2/c2)}, ${Math.round(g2/c2)}, ${Math.round(b2/c2)}`);
+    } catch (_) {
+      document.documentElement.style.setProperty('--c1', '250, 36, 60');
+      document.documentElement.style.setProperty('--c2', '88, 28, 135');
+    }
   }
 
   // ==========================================
-  // 6. SYNCED LYRICS UI, OFFSET & MANUAL MATCH
+  // 7. SYNCED LYRICS UI, OFFSET & MANUAL MATCH
   // ==========================================
   function getTrackOffset(track) {
     if (!track) return 0;
@@ -665,7 +751,7 @@
   }
 
   // ==========================================
-  // 7. UI RENDERING & LISTS
+  // 8. UI RENDERING & LISTS
   // ==========================================
   function updatePlayerUI(track) {
     document.getElementById('mini-player').classList.remove('hidden');
@@ -807,7 +893,7 @@
   }
 
   // ==========================================
-  // 8. NAVIGATION, MINI-PLAYER GESTURES & EVENTS
+  // 9. NAVIGATION, MINI-PLAYER GESTURES & EVENTS
   // ==========================================
   function switchTab(tab) {
     document.querySelectorAll('.nav-btn').forEach(b => {
@@ -871,7 +957,7 @@
     showToast(`Loaded ${files.length} audio file(s)`);
   });
 
-  // Mini-Player Touch Gestures (Swipe Left = Next, Swipe Right = Prev, Swipe Up / Tap = Open)
+  // Mini-Player Touch Gestures
   const sheet = document.getElementById('player-sheet');
   const miniPlayer = document.getElementById('mini-player');
   let miniStartX = 0, miniStartY = 0, miniDx = 0, miniDy = 0;
@@ -940,7 +1026,6 @@
   document.getElementById('compact-like').addEventListener('click', toggleFavoriteCurrent);
   document.getElementById('btn-pip').addEventListener('click', toggleFloatingPiP);
 
-  // Lyrics Offset & Picker Controls
   document.getElementById('btn-offset-minus').addEventListener('click', () => adjustTrackOffset(-0.5));
   document.getElementById('btn-offset-plus').addEventListener('click', () => adjustTrackOffset(0.5));
   document.getElementById('btn-offset-reset').addEventListener('click', () => adjustTrackOffset(0));
