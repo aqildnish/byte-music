@@ -3,7 +3,7 @@
     FALLBACK_COVER,
     fetchHdArtwork,
     fetchTrendingTopPicks,
-    resolveYoutubeAudioStream,
+    getYoutubeProxyStreamUrl,
     searchDualCatalog,
     searchTracks,
     fetchLyrics,
@@ -15,6 +15,7 @@
     enginePref: localStorage.getItem('bytemusic_engine') || 'hybrid',
     ytApiKey: localStorage.getItem('bytemusic_yt_api_key') || '',
     activeEngine: 'audio',
+    playAttemptId: 0,
     ytPlayer: null,
     ytReady: false,
     ytTimer: null,
@@ -319,8 +320,6 @@
   // ==========================================
   async function playTrackFromList(list, index) {
     activateIosPlaybackSession();
-    // Synchronously bless <audio> inside user tap gesture for ALL tracks (including YouTube M4A)
-    if (audio.paused) audio.load();
     state.queue = [...list];
     state.currentIndex = index;
     await startCurrentTrack();
@@ -328,6 +327,7 @@
 
   async function startYoutubeFallbackIframe(track, badgeEl) {
     audio.pause();
+    audio.removeAttribute('src');
     state.activeEngine = 'youtube';
     syncStageVisibility();
     badgeEl.textContent = 'YOUTUBE (SCREEN ON)';
@@ -345,6 +345,7 @@
     const track = state.queue[state.currentIndex];
     if (!track) return;
 
+    const attemptId = ++state.playAttemptId;
     activateIosPlaybackSession();
     stopYtProgressLoop();
     setupMediaSession(track);
@@ -373,46 +374,38 @@
 
     const badgeEl = document.getElementById('audio-badge');
     try {
+      if (state.ytReady && state.ytPlayer?.stopVideo) {
+        try { state.ytPlayer.stopVideo(); } catch (_) {}
+      }
+      state.activeEngine = 'audio';
+      syncStageVisibility();
+
       if (track.isLocal || (track.source === 'saavn' && track.streamUrl)) {
-        if (state.ytReady && state.ytPlayer?.stopVideo) {
-          try { state.ytPlayer.stopVideo(); } catch (_) {}
-        }
-        state.activeEngine = 'audio';
-        syncStageVisibility();
         badgeEl.textContent = track.isLocal ? 'LOSSLESS • LOCAL' : '320KBPS AAC';
         audio.src = track.isLocal ? track.localUrl : track.streamUrl;
         await audio.play();
       } else {
-        // Attempt direct M4A extraction so YouTube Live/Acoustic plays with screen locked on iOS
-        badgeEl.textContent = 'EXTRACTING M4A...';
-        const ytM4aUrl = await resolveYoutubeAudioStream(track.id);
-
-        if (ytM4aUrl) {
-          try {
-            if (state.ytReady && state.ytPlayer?.stopVideo) {
-              try { state.ytPlayer.stopVideo(); } catch (_) {}
-            }
-            state.activeEngine = 'audio';
-            syncStageVisibility();
-            badgeEl.textContent = 'YT M4A • LOCK-SCREEN';
-            audio.src = ytM4aUrl;
-            await audio.play();
-          } catch (_) {
-            // If direct M4A stream is IP-restricted or blocked, seamlessly fall back to IFrame
-            await startYoutubeFallbackIframe(track, badgeEl);
-          }
-        } else {
-          await startYoutubeFallbackIframe(track, badgeEl);
-        }
+        // Assign same-origin /api/yt-stream synchronously inside the user tap gesture!
+        badgeEl.textContent = 'YT M4A • LOCK-SCREEN';
+        audio.src = getYoutubeProxyStreamUrl(track.id);
+        await audio.play();
       }
 
+      if (attemptId !== state.playAttemptId) return;
       state.isPlaying = true;
       updatePlayStateUI();
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
-    } catch (err) {
-      showToast(err.message || 'Tap play to start');
-      state.isPlaying = false;
-      updatePlayStateUI();
+    } catch (_) {
+      if (attemptId !== state.playAttemptId) return;
+      if (track.source === 'youtube') {
+        await startYoutubeFallbackIframe(track, badgeEl);
+        state.isPlaying = true;
+        updatePlayStateUI();
+      } else {
+        showToast('Tap play to start');
+        state.isPlaying = false;
+        updatePlayStateUI();
+      }
     }
   }
 
@@ -523,6 +516,12 @@
   audio.addEventListener('ended', () => { if (state.activeEngine === 'audio') playNext(); });
   audio.addEventListener('timeupdate', () => {
     if (state.activeEngine === 'audio') updateProgressBar(audio.currentTime, audio.duration);
+  });
+  audio.addEventListener('error', () => {
+    const track = state.queue[state.currentIndex];
+    if (state.activeEngine === 'audio' && track?.source === 'youtube') {
+      startYoutubeFallbackIframe(track, document.getElementById('audio-badge'));
+    }
   });
 
   function setupMediaSession(track) {
@@ -1230,7 +1229,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js?v=14').catch(() => {});
+    navigator.serviceWorker.register('/sw.js?v=15').catch(() => {});
   }
   initTopPicks();
   renderHomeRecent();
