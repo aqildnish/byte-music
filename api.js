@@ -1,17 +1,35 @@
 window.ByteAPI = (() => {
+  const FALLBACK_COVER =
+    'data:image/svg+xml;utf8,' +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+        <defs>
+          <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#fa243c"/>
+            <stop offset="100%" stop-color="#18181b"/>
+          </linearGradient>
+        </defs>
+        <rect width="600" height="600" fill="url(#g)"/>
+        <circle cx="300" cy="300" r="110" fill="rgba(0,0,0,0.35)"/>
+        <path d="M275 245v110l90-55z" fill="#ffffff"/>
+      </svg>`
+    );
+
   const SAAVN_ENDPOINTS = [
-    'https://saavn.sumit.co',
-    'https://jiosaavn-api-privatecvc2.vercel.app'
+    'https://saavn.sumit.co/api/search/songs',
+    'https://jiosaavn-api-privatecvc2.vercel.app/search/songs'
   ];
 
-  const PIPED_SEARCH_NODES = [
+  const PIPED_INSTANCES = [
     'https://pipedapi.kavin.rocks',
-    'https://api.piped.private.coffee',
-    'https://pipedapi.adminforge.de',
-    'https://pipedapi.drgns.space'
+    'https://pipedapi.tokhmi.xyz',
+    'https://pipedapi.moomoo.me'
   ];
 
-  const FALLBACK_COVER = 'https://cdn-icons-png.flaticon.com/512/3844/3844724.png';
+  function toHttps(url) {
+    if (!url || typeof url !== 'string') return '';
+    return url.replace(/^http:\/\//i, 'https://');
+  }
 
   function decodeHtml(str) {
     if (!str) return '';
@@ -20,237 +38,173 @@ window.ByteAPI = (() => {
     return txt.value;
   }
 
-  function upgradeRawCover(url) {
+  function upgradeItunesArt(url) {
     if (!url) return FALLBACK_COVER;
-    if (url.includes('saavncdn.com') || url.includes('jiosaavn.com')) {
-      return url.replace(/\d+x\d+/g, '500x500');
-    }
-    const ytMatch = url.match(/\/vi\/([a-zA-Z0-9_-]{11})\//);
-    if (ytMatch) {
-      return `https://i.ytimg.com/vi/${ytMatch[1]}/hqdefault.jpg`;
-    }
-    return url;
+    return toHttps(url).replace(/\/\d+x\d+bb\./, '/1200x1200bb.');
   }
 
-  function verifyHdImage(url) {
-    return new Promise((resolve) => {
-      if (!url) return resolve(null);
-      const img = new Image();
-      const timer = setTimeout(() => resolve(null), 4000);
-      img.onload = () => {
-        clearTimeout(timer);
-        resolve(img.naturalWidth >= 400 ? url : null);
-      };
-      img.onerror = () => {
-        clearTimeout(timer);
-        resolve(null);
-      };
-      img.src = url;
-    });
-  }
-
-  function buildCleanQuery(title, artist) {
-    let cleanTitle = (title || '')
-      .replace(/\(.*?\)|\[.*?\]|【.*?】/g, '')
-      .replace(/\b(official\s*(music\s*)?video|official\s*audio|lyric(s)?\s*video|visualizer|mv|hd|4k|hq|full\s*song)\b/gi, '')
-      .replace(/\b(feat\.?|ft\.?)\s+.*/gi, '')
-      .trim();
-
-    let cleanArtist = (artist || '')
-      .split(',')[0]
-      .replace(/VEVO$/i, '')
-      .replace(/\s*-\s*Topic$/i, '')
-      .trim();
-
-    if (cleanTitle.includes(' - ')) {
-      const parts = cleanTitle.split(' - ').map(s => s.trim()).filter(Boolean);
-      if (parts.length >= 2) {
-        cleanArtist = parts[0];
-        cleanTitle = parts[1];
+  // ==========================================
+  // 1. HD ARTWORK UPGRADER (1200x1200 iTunes)
+  // ==========================================
+  async function fetchHdArtwork(title, artist, fallbackUrl) {
+    try {
+      const q = encodeURIComponent(`${title} ${artist}`.trim());
+      const res = await fetch(`https://itunes.apple.com/search?term=${q}&entity=song&limit=3`);
+      if (!res.ok) return fallbackUrl;
+      const data = await res.json();
+      const hit = data.results?.[0];
+      if (hit?.artworkUrl100) {
+        return upgradeItunesArt(hit.artworkUrl100);
       }
-    }
-
-    return { cleanTitle, cleanArtist };
+    } catch (_) {}
+    return fallbackUrl;
   }
 
-  function jsonpRequest(url, timeoutMs = 4500) {
-    return new Promise((resolve) => {
-      const cbName = `bm_jsonp_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
-      const script = document.createElement('script');
-      const cleanup = () => {
-        delete window[cbName];
-        if (script.parentNode) script.parentNode.removeChild(script);
-      };
-      const timer = setTimeout(() => { cleanup(); resolve(null); }, timeoutMs);
-
-      window[cbName] = (res) => {
-        clearTimeout(timer);
-        cleanup();
-        resolve(res);
-      };
-
-      script.onerror = () => { clearTimeout(timer); cleanup(); resolve(null); };
-      const sep = url.includes('?') ? '&' : '?';
-      script.src = `${url}${sep}output=jsonp&callback=${cbName}`;
-      document.body.appendChild(script);
-    });
-  }
-
-  async function fetchDeezerHdCover(query) {
-    const res = await jsonpRequest(`https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=3`, 4000);
-    const hit = (res?.data || []).find(item => item?.album?.cover_xl);
-    return hit ? hit.album.cover_xl : null;
-  }
-
-  async function fetchHdArtwork(title, artist, currentCover) {
-    const { cleanTitle, cleanArtist } = buildCleanQuery(title, artist);
-    const fullTerm = `${cleanTitle} ${cleanArtist}`.trim();
-
-    for (const term of [fullTerm, cleanTitle]) {
-      if (!term) continue;
-      try {
-        const res = await fetchJsonTimeout(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=3`,
-          4000
-        );
-        const hit = (res?.results || []).find(r => r.artworkUrl100);
-        if (hit?.artworkUrl100) {
-          const hdUrl = hit.artworkUrl100.replace(/\d+x\d+bb/, '1200x1200bb');
-          const valid = await verifyHdImage(hdUrl);
-          if (valid) return valid;
-        }
-      } catch (_) {}
-    }
-
-    const dzUrl = await fetchDeezerHdCover(fullTerm || cleanTitle);
-    if (dzUrl) {
-      const validDz = await verifyHdImage(dzUrl);
-      if (validDz) return validDz;
-    }
-
-    const ytMatch = (currentCover || '').match(/\/vi\/([a-zA-Z0-9_-]{11})\//);
-    if (ytMatch) {
-      const maxRes = `https://i.ytimg.com/vi/${ytMatch[1]}/maxresdefault.jpg`;
-      const validYt = await verifyHdImage(maxRes);
-      if (validYt) return validYt;
-    }
-
-    return upgradeRawCover(currentCover);
-  }
-
-  // Live Trending Top Picks (Syncs dynamically with real-time global & regional hits)
+  // ==========================================
+  // 2. LIVE TRENDING TOP PICKS (Malaysia + Global)
+  // ==========================================
   async function fetchTrendingTopPicks() {
-    const picks = [];
-
-    // 1. Live Global Top Charts via Deezer Chart JSONP (1000x1000 HD covers)
-    const chart = await jsonpRequest('https://api.deezer.com/chart/0/tracks?limit=8', 4500);
-    const chartTracks = chart?.data || [];
-    chartTracks.slice(0, 4).forEach((item, idx) => {
-      if (item?.title && item?.artist?.name) {
-        picks.push({
-          tag: idx === 0 ? '#1 TRENDING NOW' : `TOP CHART #${idx + 1}`,
-          title: item.title,
-          artist: item.artist.name,
-          cover: item.album?.cover_xl || item.album?.cover_big || FALLBACK_COVER,
-          query: `${item.title} ${item.artist.name}`
-        });
-      }
-    });
-
-    // 2. Curated Regional / Niche Moods with Fresh iTunes HD Covers
-    const niches = [
-      { tag: 'MALAY VIRAL', term: 'Insomniacks Sempurna' },
-      { tag: 'K-POP SPOTLIGHT', term: 'aespa Whiplash' }
+    const feeds = [
+      { url: 'https://itunes.apple.com/my/rss/topsongs/limit=8/json', tag: 'Malaysia Top' },
+      { url: 'https://itunes.apple.com/us/rss/topsongs/limit=8/json', tag: 'Global Hit' }
     ];
-    for (const n of niches) {
+
+    for (const feed of feeds) {
       try {
-        const res = await fetchJsonTimeout(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(n.term)}&media=music&entity=song&limit=1`,
-          3500
-        );
-        const hit = res?.results?.[0];
-        if (hit) {
-          picks.push({
-            tag: n.tag,
-            title: hit.trackName,
-            artist: hit.artistName,
-            cover: hit.artworkUrl100.replace(/\d+x\d+bb/, '1000x1000bb'),
-            query: `${hit.trackName} ${hit.artistName}`
+        const res = await fetch(feed.url);
+        if (!res.ok) continue;
+        const data = await res.json();
+        const entries = data?.feed?.entry || [];
+        if (entries.length) {
+          return entries.slice(0, 8).map((entry) => {
+            const title = entry['im:name']?.label || 'Top Hit';
+            const artist = entry['im:artist']?.label || 'Artist';
+            const imgs = entry['im:image'] || [];
+            const rawImg = imgs[imgs.length - 1]?.label || '';
+            return {
+              title,
+              artist,
+              tag: feed.tag,
+              cover: upgradeItunesArt(rawImg),
+              query: `${title} ${artist}`
+            };
           });
         }
-      } catch (_) {}
-    }
-
-    return picks;
-  }
-
-  async function fetchJsonTimeout(url, ms = 5000) {
-    const controller = new AbortController();
-    const id = setTimeout(() => controller.abort(), ms);
-    try {
-      const res = await fetch(url, { signal: controller.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
-    } finally {
-      clearTimeout(id);
-    }
-  }
-
-  async function searchSaavn(query) {
-    for (const base of SAAVN_ENDPOINTS) {
-      try {
-        const json = await fetchJsonTimeout(`${base}/api/search/songs?query=${encodeURIComponent(query)}&limit=18`, 5500);
-        const list = json?.data?.results || json?.results || [];
-        const normalized = list.map(item => {
-          const imgs = item.image || [];
-          const bestImg = imgs.find(i => i.quality === '500x500') || imgs[imgs.length - 1];
-          const rawCover = typeof bestImg === 'string' ? bestImg : (bestImg?.url || bestImg?.link);
-
-          const dls = item.downloadUrl || [];
-          const bestDl = dls.find(d => d.quality === '320kbps')
-            || dls.find(d => d.quality === '160kbps')
-            || dls[dls.length - 1];
-
-          const artistNames = item.artists?.primary?.map(a => a.name).join(', ')
-            || item.primaryArtists
-            || 'Unknown Artist';
-
-          return {
-            id: `saavn_${item.id}`,
-            source: 'saavn',
-            title: decodeHtml(item.name || item.title),
-            artist: decodeHtml(artistNames),
-            cover: upgradeRawCover(rawCover),
-            streamUrl: bestDl?.url || bestDl?.link || null,
-            duration: Number(item.duration) || 0,
-            isLocal: false
-          };
-        }).filter(t => t.streamUrl && t.title);
-
-        if (normalized.length) return normalized;
       } catch (_) {}
     }
     return [];
   }
 
-  async function searchYouTubeCatalog(query) {
-    for (const base of PIPED_SEARCH_NODES) {
+  // ==========================================
+  // 3. PRIMARY 320KBPS AAC SEARCH (JioSaavn + Audius)
+  // ==========================================
+  function pickSaavnStream(downloadUrls) {
+    if (!Array.isArray(downloadUrls) || !downloadUrls.length) return '';
+    const order = ['320kbps', '160kbps', '96kbps', '48kbps'];
+    for (const q of order) {
+      const match = downloadUrls.find((d) => d.quality === q);
+      const link = match?.url || match?.link;
+      if (link) return toHttps(link);
+    }
+    const last = downloadUrls[downloadUrls.length - 1];
+    return toHttps(last?.url || last?.link || '');
+  }
+
+  function pickSaavnImage(images) {
+    if (!Array.isArray(images) || !images.length) return FALLBACK_COVER;
+    const best = images.find((i) => i.quality === '500x500') || images[images.length - 1];
+    return toHttps(best?.url || best?.link || '') || FALLBACK_COVER;
+  }
+
+  async function searchSaavn(query) {
+    for (const base of SAAVN_ENDPOINTS) {
       try {
-        const data = await fetchJsonTimeout(`${base}/search?q=${encodeURIComponent(query)}&filter=music_songs`, 4500);
-        const items = (data?.items || []).filter(i => i.url && i.title).map(item => {
-          const vid = item.url.replace('/watch?v=', '');
-          return {
-            id: vid,
-            source: 'youtube',
-            title: item.title,
-            artist: (item.uploaderName || 'Unknown Artist').replace(' - Topic', ''),
-            cover: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
-            streamUrl: null,
-            duration: item.duration || 0,
-            isLocal: false
-          };
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5500);
+        const res = await fetch(`${base}?query=${encodeURIComponent(query)}&page=0&limit=15`, {
+          signal: controller.signal
         });
-        if (items.length) return items;
+        clearTimeout(timer);
+        if (!res.ok) continue;
+
+        const json = await res.json();
+        const results = json?.data?.results || json?.results || [];
+        const tracks = results
+          .map((item) => {
+            const streamUrl = pickSaavnStream(item.downloadUrl);
+            if (!streamUrl) return null;
+            const artistStr =
+              item.artists?.primary?.map((a) => a.name).join(', ') ||
+              item.primaryArtists ||
+              'Unknown Artist';
+            return {
+              id: `saavn-${item.id}`,
+              source: 'saavn',
+              title: decodeHtml(item.name || item.title || 'Unknown Title'),
+              artist: decodeHtml(artistStr),
+              cover: pickSaavnImage(item.image),
+              duration: Number(item.duration || 0),
+              streamUrl
+            };
+          })
+          .filter(Boolean);
+
+        if (tracks.length) return tracks;
+      } catch (_) {}
+    }
+    return [];
+  }
+
+  async function searchAudius(query) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      const res = await fetch(
+        `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=ByteMusic`,
+        { signal: controller.signal }
+      );
+      clearTimeout(timer);
+      if (!res.ok) return [];
+
+      const json = await res.json();
+      const items = json?.data || [];
+      return items
+        .filter((t) => t.id && t.is_streamable !== false)
+        .slice(0, 12)
+        .map((t) => ({
+          id: `audius-${t.id}`,
+          source: 'saavn',
+          title: t.title || 'Unknown Title',
+          artist: t.user?.name || 'Audius Artist',
+          cover: toHttps(t.artwork?.['480x480'] || t.artwork?.['150x150']) || FALLBACK_COVER,
+          duration: Number(t.duration || 0),
+          streamUrl: `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(t.id)}/stream?app_name=ByteMusic`
+        }));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function searchYoutubeFallback(query) {
+    for (const host of PIPED_INSTANCES) {
+      try {
+        const res = await fetch(`${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`);
+        if (!res.ok) continue;
+        const data = await res.json();
+        const items = (data.items || []).filter((i) => i.url?.includes('/watch?v='));
+        if (items.length) {
+          return items.slice(0, 12).map((i) => {
+            const vid = i.url.split('v=')[1]?.split('&')[0];
+            return {
+              id: vid,
+              source: 'youtube',
+              title: i.title || 'YouTube Track',
+              artist: i.uploaderName || 'YouTube',
+              cover: toHttps(i.thumbnail) || FALLBACK_COVER,
+              duration: Number(i.duration || 0)
+            };
+          });
+        }
       } catch (_) {}
     }
     return [];
@@ -258,81 +212,86 @@ window.ByteAPI = (() => {
 
   async function searchTracks(query, enginePref = 'hybrid') {
     if (enginePref === 'youtube') {
-      return await searchYouTubeCatalog(query);
+      return searchYoutubeFallback(query);
     }
-    let tracks = await searchSaavn(query);
-    if (tracks.length < 4) {
-      const ytTracks = await searchYouTubeCatalog(query);
-      tracks = [...tracks, ...ytTracks];
-    }
-    return tracks;
+    const saavnTracks = await searchSaavn(query);
+    if (saavnTracks.length) return saavnTracks;
+
+    const audiusTracks = await searchAudius(query);
+    if (audiusTracks.length) return audiusTracks;
+
+    return searchYoutubeFallback(query);
   }
 
+  // ==========================================
+  // 4. SYNCED LYRICS (LRCLIB)
+  // ==========================================
   function parseLRC(lrcText) {
-    const lines = lrcText.split('\n');
-    const result = [];
-    const regex = /\[(\d{2}):(\d{2})\.(\d{2,3})\](.*)/;
-    for (const line of lines) {
-      const match = line.match(regex);
-      if (match) {
-        const min = parseInt(match[1], 10);
-        const sec = parseInt(match[2], 10);
-        const ms = parseInt(match[3].padEnd(3, '0'), 10);
-        const text = match[4].trim();
-        result.push({ time: min * 60 + sec + ms / 1000, text, isInterlude: !text });
+    if (!lrcText) return [];
+    const lines = lrcText.split(/\r?\n/);
+    const parsed = [];
+    const timeRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+
+    for (const rawLine of lines) {
+      const matches = [...rawLine.matchAll(timeRegex)];
+      if (!matches.length) continue;
+      const text = rawLine.replace(timeRegex, '').trim();
+      for (const m of matches) {
+        const min = parseInt(m[1], 10);
+        const sec = parseInt(m[2], 10);
+        const ms = m[3] ? parseInt(m[3].padEnd(3, '0'), 10) : 0;
+        const time = min * 60 + sec + ms / 1000;
+        parsed.push({
+          time,
+          text: text || '•••',
+          isInterlude: !text
+        });
       }
     }
-    return result;
+    return parsed.sort((a, b) => a.time - b.time);
   }
 
-  // 2-Stage Synced Lyrics Lookup (Exact Match -> Duration-Scored Fuzzy Search)
-  async function fetchLyrics(title, artist, durationSec = 0) {
-    const { cleanTitle, cleanArtist } = buildCleanQuery(title, artist);
+  async function fetchLyrics(title, artist, duration) {
+    const cleanTitle = title.replace(/\(.*?\)|\[.*?\]/g, '').trim();
+    const params = new URLSearchParams({
+      track_name: cleanTitle,
+      artist_name: artist.split(',')[0].trim()
+    });
+    if (duration > 0) params.set('duration', Math.round(duration));
 
-    // Stage 1: Exact Endpoint
     try {
-      const durParam = durationSec > 0 ? `&duration=${Math.round(durationSec)}` : '';
-      const exactUrl = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(cleanArtist)}${durParam}`;
-      const exact = await fetchJsonTimeout(exactUrl, 4000);
-      if (exact?.syncedLyrics) {
-        return { type: 'synced', lines: parseLRC(exact.syncedLyrics), label: `${exact.trackName} — ${exact.artistName}` };
+      const res = await fetch(`https://lrclib.net/api/get?${params.toString()}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.syncedLyrics) return { type: 'synced', lines: parseLRC(data.syncedLyrics) };
+        if (data.plainLyrics) return { type: 'plain', text: data.plainLyrics };
       }
     } catch (_) {}
 
-    // Stage 2: Fuzzy Search Scored by Duration Proximity
-    const searchUrl = `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanTitle} ${cleanArtist}`.trim())}`;
-    const candidates = await fetchJsonTimeout(searchUrl, 5000);
-    if (Array.isArray(candidates) && candidates.length) {
-      const syncedList = candidates.filter(c => c.syncedLyrics);
-      if (syncedList.length) {
-        syncedList.sort((a, b) => {
-          const diffA = durationSec > 0 && a.duration ? Math.abs(a.duration - durationSec) : 10;
-          const diffB = durationSec > 0 && b.duration ? Math.abs(b.duration - durationSec) : 10;
-          return diffA - diffB;
-        });
-        const best = syncedList[0];
-        return { type: 'synced', lines: parseLRC(best.syncedLyrics), label: `${best.trackName} — ${best.artistName}` };
-      }
-      const plainHit = candidates.find(c => c.plainLyrics);
-      if (plainHit) {
-        return { type: 'plain', text: plainHit.plainLyrics };
-      }
-    }
+    const candidates = await searchLyricsCandidates(`${cleanTitle} ${artist.split(',')[0]}`);
+    const best = candidates.find((c) => c.hasSynced) || candidates[0];
+    if (best?.hasSynced) return { type: 'synced', lines: parseLRC(best.syncedLyrics) };
+    if (best?.plainLyrics) return { type: 'plain', text: best.plainLyrics };
 
-    throw new Error('No lyrics');
+    throw new Error('Lyrics not found');
   }
 
   async function searchLyricsCandidates(query) {
-    const list = await fetchJsonTimeout(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`, 5000);
-    return (Array.isArray(list) ? list : []).slice(0, 12).map(item => ({
-      id: item.id,
-      trackName: item.trackName,
-      artistName: item.artistName,
-      duration: item.duration || 0,
-      hasSynced: Boolean(item.syncedLyrics),
-      syncedLyrics: item.syncedLyrics || null,
-      plainLyrics: item.plainLyrics || null
-    }));
+    try {
+      const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`);
+      if (!res.ok) return [];
+      const list = await res.json();
+      return (list || []).slice(0, 15).map((item) => ({
+        trackName: item.trackName,
+        artistName: item.artistName,
+        duration: Number(item.duration || 0),
+        syncedLyrics: item.syncedLyrics || '',
+        plainLyrics: item.plainLyrics || '',
+        hasSynced: Boolean(item.syncedLyrics)
+      }));
+    } catch (_) {
+      return [];
+    }
   }
 
   return {
