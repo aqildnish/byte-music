@@ -32,6 +32,8 @@ window.ByteAPI = (() => {
     'https://pipedapi.moomoo.me'
   ];
 
+  const YT_CACHE_KEY = 'bytemusic_yt_search_cache_v1';
+
   function toHttps(url) {
     if (!url || typeof url !== 'string') return '';
     return url.replace(/^http:\/\//i, 'https://');
@@ -64,7 +66,8 @@ window.ByteAPI = (() => {
   // ==========================================
   async function fetchHdArtwork(title, artist, fallbackUrl) {
     try {
-      const q = encodeURIComponent(`${title} ${artist}`.trim());
+      const cleanTitle = title.replace(/\(.*?\)|\[.*?\]|\|.*/g, '').trim();
+      const q = encodeURIComponent(`${cleanTitle} ${artist}`.trim());
       const res = await fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&entity=song&limit=3`, 6000);
       if (!res.ok) return fallbackUrl;
       const data = await res.json();
@@ -112,7 +115,7 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 3. PRIMARY 320KBPS AAC SEARCH (JioSaavn + Audius)
+  // 3. OFFICIAL MUSIC ENGINE (320KBPS AAC)
   // ==========================================
   function pickSaavnStream(downloadUrls) {
     if (!Array.isArray(downloadUrls) || !downloadUrls.length) return '';
@@ -135,7 +138,7 @@ window.ByteAPI = (() => {
   async function searchSaavn(query) {
     for (const base of SAAVN_ENDPOINTS) {
       try {
-        const res = await fetchWithTimeout(`${base}?query=${encodeURIComponent(query)}&page=0&limit=15`, 9000);
+        const res = await fetchWithTimeout(`${base}?query=${encodeURIComponent(query)}&page=0&limit=12`, 9000);
         if (!res.ok) continue;
 
         const json = await res.json();
@@ -179,7 +182,7 @@ window.ByteAPI = (() => {
         const items = json?.data || [];
         const tracks = items
           .filter((t) => t.id && t.is_streamable !== false)
-          .slice(0, 12)
+          .slice(0, 10)
           .map((t) => ({
             id: `audius-${t.id}`,
             source: 'saavn',
@@ -196,46 +199,140 @@ window.ByteAPI = (() => {
     return [];
   }
 
-  async function searchYoutubeFallback(query) {
-    for (const host of PIPED_INSTANCES) {
-      try {
-        const res = await fetchWithTimeout(`${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`, 6000);
-        if (!res.ok) continue;
-        const data = await res.json();
-        const items = (data.items || []).filter((i) => i.url?.includes('/watch?v='));
-        if (items.length) {
-          return items.slice(0, 12).map((i) => {
-            const vid = i.url.split('v=')[1]?.split('&')[0];
-            return {
-              id: vid,
-              source: 'youtube',
-              title: i.title || 'YouTube Track',
-              artist: i.uploaderName || 'YouTube',
-              cover: toHttps(i.thumbnail) || FALLBACK_COVER,
-              duration: Number(i.duration || 0)
-            };
-          });
-        }
-      } catch (_) {}
-    }
-    return [];
-  }
-
-  async function searchTracks(query, enginePref = 'hybrid') {
-    if (enginePref === 'youtube') {
-      return searchYoutubeFallback(query);
-    }
+  async function searchOfficialTracks(query) {
     const saavnTracks = await searchSaavn(query);
     if (saavnTracks.length) return saavnTracks;
-
-    const audiusTracks = await searchAudius(query);
-    if (audiusTracks.length) return audiusTracks;
-
-    return searchYoutubeFallback(query);
+    return searchAudius(query);
   }
 
   // ==========================================
-  // 4. SYNCED LYRICS (LRCLIB)
+  // 4. YOUTUBE LIVE, ACOUSTIC & COVERS ENGINE
+  // ==========================================
+  function getCachedYtSearch(qKey) {
+    try {
+      const store = JSON.parse(localStorage.getItem(YT_CACHE_KEY) || '{}');
+      const entry = store[qKey];
+      if (entry && Date.now() - entry.ts < 86400000 && Array.isArray(entry.items)) {
+        return entry.items;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function setCachedYtSearch(qKey, items) {
+    if (!items?.length) return;
+    try {
+      const store = JSON.parse(localStorage.getItem(YT_CACHE_KEY) || '{}');
+      const keys = Object.keys(store);
+      if (keys.length > 35) delete store[keys[0]];
+      store[qKey] = { ts: Date.now(), items };
+      localStorage.setItem(YT_CACHE_KEY, JSON.stringify(store));
+    } catch (_) {}
+  }
+
+  async function searchYoutubeTracks(query, customApiKey = '') {
+    const normalized = query.trim().toLowerCase();
+    if (!normalized) return [];
+
+    const cached = getCachedYtSearch(normalized);
+    if (cached) return cached;
+
+    let tracks = [];
+
+    // Primary: Cloudflare Pages Edge Function (/api/yt-search)
+    try {
+      const keyParam = customApiKey ? `&key=${encodeURIComponent(customApiKey)}` : '';
+      const res = await fetchWithTimeout(`/api/yt-search?q=${encodeURIComponent(query)}${keyParam}`, 8000);
+      if (res.ok) {
+        const data = await res.json();
+        tracks = (data.items || []).map((v) => ({
+          id: v.id,
+          source: 'youtube',
+          title: v.title || 'YouTube Performance',
+          artist: v.artist || 'YouTube',
+          cover: toHttps(v.cover) || FALLBACK_COVER,
+          duration: Number(v.duration || 0)
+        }));
+      }
+    } catch (_) {}
+
+    // Backup 1: Direct YouTube Data API v3 if key is saved & edge function unavailable
+    if (!tracks.length && customApiKey) {
+      try {
+        const res = await fetchWithTimeout(
+          `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=12&q=${encodeURIComponent(query)}&key=${encodeURIComponent(customApiKey)}`,
+          7000
+        );
+        if (res.ok) {
+          const data = await res.json();
+          tracks = (data.items || [])
+            .filter((v) => v.id?.videoId)
+            .map((v) => ({
+              id: v.id.videoId,
+              source: 'youtube',
+              title: decodeHtml(v.snippet?.title || 'YouTube Performance'),
+              artist: decodeHtml(v.snippet?.channelTitle || 'YouTube'),
+              cover: toHttps(v.snippet?.thumbnails?.high?.url || v.snippet?.thumbnails?.medium?.url) || FALLBACK_COVER,
+              duration: 0
+            }));
+        }
+      } catch (_) {}
+    }
+
+    // Backup 2: Full YouTube Piped search (NO music_songs filter so live/acoustic/covers appear)
+    if (!tracks.length) {
+      for (const host of PIPED_INSTANCES) {
+        try {
+          const res = await fetchWithTimeout(`${host}/search?q=${encodeURIComponent(query)}&filter=videos`, 6000);
+          if (!res.ok) continue;
+          const data = await res.json();
+          const items = (data.items || []).filter((i) => i.url?.includes('/watch?v='));
+          if (items.length) {
+            tracks = items.slice(0, 12).map((i) => {
+              const vid = i.url.split('v=')[1]?.split('&')[0];
+              return {
+                id: vid,
+                source: 'youtube',
+                title: i.title || 'YouTube Performance',
+                artist: i.uploaderName || 'YouTube',
+                cover: toHttps(i.thumbnail) || FALLBACK_COVER,
+                duration: Number(i.duration || 0)
+              };
+            });
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (tracks.length) setCachedYtSearch(normalized, tracks);
+    return tracks;
+  }
+
+  async function searchDualCatalog(query, customApiKey = '') {
+    const [officialRes, youtubeRes] = await Promise.allSettled([
+      searchOfficialTracks(query),
+      searchYoutubeTracks(query, customApiKey)
+    ]);
+
+    return {
+      official: officialRes.status === 'fulfilled' ? officialRes.value : [],
+      youtube: youtubeRes.status === 'fulfilled' ? youtubeRes.value : []
+    };
+  }
+
+  // Backward-compatible single search helper (used by Top Picks)
+  async function searchTracks(query, enginePref = 'hybrid', customApiKey = '') {
+    if (enginePref === 'youtube') {
+      return searchYoutubeTracks(query, customApiKey);
+    }
+    const official = await searchOfficialTracks(query);
+    if (official.length) return official;
+    return searchYoutubeTracks(query, customApiKey);
+  }
+
+  // ==========================================
+  // 5. SYNCED LYRICS (LRCLIB)
   // ==========================================
   function parseLRC(lrcText) {
     if (!lrcText) return [];
@@ -263,10 +360,15 @@ window.ByteAPI = (() => {
   }
 
   async function fetchLyrics(title, artist, duration) {
-    const cleanTitle = title.replace(/\(.*?\)|\[.*?\]/g, '').trim();
+    const cleanTitle = title
+      .replace(/\(.*?\)|\[.*?\]/g, '')
+      .replace(/\b(live|acoustic|performance|grammy|grammys|official|video|audio|cover|version)\b/gi, '')
+      .replace(/\|.*/g, '')
+      .trim();
+
     const params = new URLSearchParams({
-      track_name: cleanTitle,
-      artist_name: artist.split(',')[0].trim()
+      track_name: cleanTitle || title,
+      artist_name: artist.split(',')[0].replace(/- Topic/i, '').trim()
     });
     if (duration > 0) params.set('duration', Math.round(duration));
 
@@ -279,7 +381,7 @@ window.ByteAPI = (() => {
       }
     } catch (_) {}
 
-    const candidates = await searchLyricsCandidates(`${cleanTitle} ${artist.split(',')[0]}`);
+    const candidates = await searchLyricsCandidates(`${cleanTitle || title} ${artist.split(',')[0]}`);
     const best = candidates.find((c) => c.hasSynced) || candidates[0];
     if (best?.hasSynced) return { type: 'synced', lines: parseLRC(best.syncedLyrics) };
     if (best?.plainLyrics) return { type: 'plain', text: best.plainLyrics };
@@ -309,6 +411,9 @@ window.ByteAPI = (() => {
     FALLBACK_COVER,
     fetchHdArtwork,
     fetchTrendingTopPicks,
+    searchOfficialTracks,
+    searchYoutubeTracks,
+    searchDualCatalog,
     searchTracks,
     fetchLyrics,
     searchLyricsCandidates,
