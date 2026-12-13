@@ -1,11 +1,13 @@
-const CACHE_NAME = 'bytemusic-v18';
+const CACHE_NAME = 'bytemusic-v19';
 const ASSETS = [
-  '/',
-  '/index.html',
-  '/style.css',
-  '/api.js',
-  '/app.js',
-  '/manifest.json'
+  './',
+  './index.html',
+  './style.css',
+  './api.js',
+  './lyrics.js',
+  './player.js',
+  './ui.js',
+  './manifest.json'
 ];
 
 self.addEventListener('install', (e) => {
@@ -23,8 +25,16 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
-  if (url.pathname.startsWith('/api/')) return;
-  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+  if (url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
+
+  e.respondWith(
+    fetch(e.request)
+      .then((res) => {
+        const clone = res.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone));
+        return res;
+      })
+      .catch(() => caches.match(e.request))
+  );
 });
