@@ -141,7 +141,6 @@
          TAB 1: HOME (APPLE MUSIC "LISTEN NOW")
          ========================================== -->
     <section id="view-home" class="px-5 space-y-7">
-      <!-- Large iOS Header -->
       <div class="flex items-center justify-between pt-2">
         <h1 class="text-[32px] font-bold tracking-tight">Home</h1>
         <button id="btn-settings" class="w-9 h-9 rounded-full bg-zinc-900 border border-white/10 flex items-center justify-center text-[#fa243c] active:scale-90 transition" aria-label="Settings">
@@ -216,7 +215,7 @@
         <button id="btn-search-cancel" class="hidden text-[15px] font-medium text-[#fa243c] active:opacity-70">Cancel</button>
       </div>
 
-      <!-- Apple Music Browse Categories Grid (Shown when search is empty) -->
+      <!-- Apple Music Browse Categories Grid -->
       <div id="browse-categories" class="space-y-3">
         <h2 class="text-lg font-bold tracking-tight">Browse Categories</h2>
         <div class="grid grid-cols-2 gap-3">
@@ -254,7 +253,6 @@
         <h1 class="text-[32px] font-bold tracking-tight">Library</h1>
       </div>
 
-      <!-- Apple Music Category Rows -->
       <div class="divide-y divide-white/10 border-y border-white/10">
         <button id="lib-row-liked" class="w-full py-3 flex items-center justify-between active:bg-white/5 transition">
           <div class="flex items-center gap-3.5">
@@ -276,7 +274,6 @@
         </button>
       </div>
 
-      <!-- Favorite Songs Square Grid -->
       <div class="space-y-3">
         <div class="flex items-center justify-between">
           <h2 class="text-xl font-bold tracking-tight">Recently Added</h2>
@@ -337,7 +334,6 @@
         </button>
       </div>
     </div>
-    <!-- Subtle bottom progress line -->
     <div class="w-full h-[2px] bg-white/10">
       <div id="mini-progress" class="h-full bg-white/80 w-0 transition-all duration-200"></div>
     </div>
@@ -377,12 +373,12 @@
       <div class="absolute inset-0 bg-black/45 backdrop-blur-2xl"></div>
     </div>
 
-    <!-- Top Grabber Pill (Tap or Swipe Down to Close) -->
+    <!-- Top Grabber Pill -->
     <div id="sheet-drag-handle" class="relative z-10 flex flex-col items-center pt-1 pb-2 cursor-pointer">
       <div class="w-9 h-1.5 rounded-full bg-white/35"></div>
     </div>
 
-    <!-- COMPACT TOP BAR (Shown ONLY when Lyrics or Queue is open, just like Apple Music) -->
+    <!-- COMPACT TOP BAR (Lyrics / Queue Mode) -->
     <div id="sheet-compact-header" class="hidden relative z-10 flex items-center justify-between gap-3 py-2">
       <div class="flex items-center gap-3 min-w-0 flex-1">
         <img id="compact-cover" src="" alt="" class="w-12 h-12 rounded-xl object-cover shadow-lg bg-zinc-900 flex-shrink-0" />
@@ -396,7 +392,7 @@
       </button>
     </div>
 
-    <!-- CENTER STAGE: 1) ARTWORK  |  2) SYNCED LYRICS  |  3) PLAYING NEXT QUEUE -->
+    <!-- CENTER STAGE: ARTWORK | SYNCED LYRICS | PLAYING NEXT QUEUE -->
     <div class="relative z-10 flex-1 flex flex-col justify-center overflow-hidden my-2">
       
       <!-- 1. ARTWORK VIEW -->
@@ -431,10 +427,9 @@
 
     </div>
 
-    <!-- BOTTOM CONTROLS (Title/Star, Scrubber, Transport, Volume, Mode Switcher) -->
+    <!-- BOTTOM CONTROLS -->
     <div class="relative z-10 space-y-4">
 
-      <!-- Standard Title + Favorite Star (Hidden in Lyrics/Queue mode since compact header shows it) -->
       <div id="sheet-standard-meta" class="flex items-center justify-between gap-3">
         <div class="min-w-0 flex-1">
           <h2 id="sheet-title" class="text-[21px] font-bold tracking-tight truncate">Song Title</h2>
@@ -445,7 +440,7 @@
         </button>
       </div>
 
-      <!-- Scrubber with Elapsed & -Remaining Time -->
+      <!-- Scrubber -->
       <div class="space-y-1">
         <input id="seek-slider" type="range" min="0" max="100" value="0" class="am-slider w-full" />
         <div class="flex justify-between text-[11px] font-semibold text-white/50 tabular-nums">
@@ -454,7 +449,7 @@
         </div>
       </div>
 
-      <!-- Main Apple Music Transport Buttons -->
+      <!-- Transport -->
       <div class="flex items-center justify-around py-1">
         <button id="btn-prev" class="p-3 rounded-full text-white active:bg-white/15 active:scale-90 transition" aria-label="Rewind">
           <svg class="w-9 h-9" fill="currentColor" viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z"/></svg>
@@ -467,26 +462,23 @@
         </button>
       </div>
 
-      <!-- Volume Slider -->
+      <!-- Volume -->
       <div class="flex items-center gap-3 px-1">
         <svg class="w-4 h-4 text-white/50 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M7 9v6h4l5 5V4l-5 5H7z"/></svg>
         <input id="volume-slider" type="range" min="0" max="1" step="0.02" value="1" class="am-slider flex-1" />
         <svg class="w-4 h-4 text-white/50 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
       </div>
 
-      <!-- Bottom Apple Music Mode Bar: Lyrics | Audio Quality Pill | Playing Next Queue -->
+      <!-- Mode Bar -->
       <div class="flex items-center justify-between px-4 pt-1">
-        <!-- Lyrics Bubble Icon -->
         <button id="btn-mode-lyrics" class="p-2.5 rounded-xl text-white/60 hover:text-white active:scale-90 transition" aria-label="Synced Lyrics">
           <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM8 14H6v-2h2v2zm0-3H6V9h2v2zm0-3H6V6h2v2zm7 6h-5v-2h5v2zm3-3h-8V9h8v2zm0-3h-8V6h8v2z"/></svg>
         </button>
 
-        <!-- Apple Music Style Audio Quality Badge -->
         <div id="audio-badge" class="px-2.5 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-white/70 uppercase">
           AAC • Ad-Free
         </div>
 
-        <!-- Playing Next Queue Icon -->
         <button id="btn-mode-queue" class="p-2.5 rounded-xl text-white/60 hover:text-white active:scale-90 transition" aria-label="Playing Next">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
         </button>
@@ -506,7 +498,11 @@
         <label class="text-xs text-zinc-400">Custom Cloudflare Worker URL (Optional)</label>
         <input id="worker-url-input" type="url" placeholder="https://bytemusic-api.yourname.workers.dev"
           class="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-white/30" />
-        <p class="text-[11px] text-zinc-500">Leave blank to use automatic public streaming nodes.</p>
+        <p class="text-[11px] text-zinc-500">Leave blank to auto-discover live Piped & Invidious nodes.</p>
+      </div>
+      <div class="pt-1 border-t border-white/10 flex items-center justify-between text-[11px] text-zinc-400">
+        <span id="node-health-status">Active nodes: discovering...</span>
+        <button id="btn-refresh-nodes" class="text-[#fa243c] font-semibold">Refresh Nodes</button>
       </div>
     </div>
   </div>
@@ -516,24 +512,34 @@
 
   <script>
     // ==========================================
-    // 1. STATE & CONFIG
+    // 1. RESILIENT MULTI-ENGINE NODE DISCOVERY
     // ==========================================
-    const PIPED_INSTANCES = [
+    const DEFAULT_PIPED = [
       'https://pipedapi.kavin.rocks',
       'https://api.piped.private.coffee',
       'https://pipedapi.adminforge.de',
       'https://pipedapi.drgns.space'
     ];
 
+    const DEFAULT_INVIDIOUS = [
+      'https://inv.thepixora.com',
+      'https://invidious.nerdvpn.de',
+      'https://iv.datura.network',
+      'https://invidious.jing.rocks'
+    ];
+
     const FALLBACK_COVER = 'https://cdn-icons-png.flaticon.com/512/3844/3844724.png';
 
     const state = {
+      pipedInstances: [...DEFAULT_PIPED],
+      invidiousInstances: [...DEFAULT_INVIDIOUS],
+      nodesLoaded: false,
       queue: [],
       currentIndex: -1,
       isPlaying: false,
       shuffle: false,
-      repeat: false, // false | 'all' | 'one'
-      sheetMode: 'art', // 'art' | 'lyrics' | 'queue'
+      repeat: false,
+      sheetMode: 'art',
       lyrics: [],
       activeLyricIdx: -1,
       liked: JSON.parse(localStorage.getItem('bytemusic_liked') || '[]'),
@@ -544,8 +550,68 @@
 
     const audio = document.getElementById('audio-player');
 
+    async function fetchJsonWithTimeout(url, timeoutMs = 4500) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    // Auto-discover live Piped & Invidious instances in parallel
+    async function discoverLiveNodes(force = false) {
+      if (state.nodesLoaded && !force) return;
+
+      const [pipedRes, invRes] = await Promise.allSettled([
+        fetchJsonWithTimeout('https://piped-instances.kavin.rocks/', 4500),
+        fetchJsonWithTimeout('https://api.invidious.io/instances.json?sort_by=health', 4500)
+      ]);
+
+      if (pipedRes.status === 'fulfilled' && Array.isArray(pipedRes.value)) {
+        const livePiped = pipedRes.value
+          .filter(i => i && typeof i.api_url === 'string' && i.api_url.startsWith('https://') && i.up_to_date !== false)
+          .map(i => i.api_url.replace(/\/$/, ''));
+        if (livePiped.length) {
+          state.pipedInstances = [...new Set([...livePiped, ...DEFAULT_PIPED])];
+        }
+      }
+
+      if (invRes.status === 'fulfilled' && Array.isArray(invRes.value)) {
+        const liveInv = invRes.value
+          .filter(entry => Array.isArray(entry) && entry[1]?.type === 'https' && entry[1]?.api === true)
+          .map(entry => (entry[1].uri || '').replace(/\/$/, ''))
+          .filter(uri => uri.startsWith('https://'));
+        if (liveInv.length) {
+          state.invidiousInstances = [...new Set([...liveInv.slice(0, 8), ...DEFAULT_INVIDIOUS])];
+        }
+      }
+
+      state.nodesLoaded = true;
+      updateNodeHealthUI();
+    }
+
+    function updateNodeHealthUI() {
+      const el = document.getElementById('node-health-status');
+      if (el) {
+        el.textContent = `Ready: ${state.pipedInstances.length} Piped • ${state.invidiousInstances.length} Invidious nodes`;
+      }
+    }
+
+    // Promote a working node to index 0 so subsequent requests succeed instantly
+    function promoteNode(list, url) {
+      const idx = list.indexOf(url);
+      if (idx > 0) {
+        list.splice(idx, 1);
+        list.unshift(url);
+      }
+    }
+
     // ==========================================
-    // 2. HELPERS & API
+    // 2. SEARCH ENGINE (PIPED -> INVIDIOUS)
     // ==========================================
     function showToast(msg) {
       const t = document.getElementById('toast');
@@ -560,26 +626,6 @@
       const m = Math.floor(sec / 60);
       const s = Math.floor(sec % 60).toString().padStart(2, '0');
       return `${m}:${s}`;
-    }
-
-    async function fetchPiped(path) {
-      if (state.workerUrl) {
-        try {
-          const cleanBase = state.workerUrl.replace(/\/$/, '');
-          const res = await fetch(`${cleanBase}?path=${encodeURIComponent(path)}`);
-          if (res.ok) return await res.json();
-        } catch (_) {}
-      }
-      for (const base of PIPED_INSTANCES) {
-        try {
-          const controller = new AbortController();
-          const id = setTimeout(() => controller.abort(), 6000);
-          const res = await fetch(`${base}${path}`, { signal: controller.signal });
-          clearTimeout(id);
-          if (res.ok) return await res.json();
-        } catch (_) {}
-      }
-      throw new Error('Music nodes busy. Please try again.');
     }
 
     async function searchMusic(query) {
@@ -601,39 +647,163 @@
       statusEl.textContent = `Searching "${query}"...`;
       statusEl.classList.remove('hidden');
 
-      try {
-        const data = await fetchPiped(`/search?q=${encodeURIComponent(query)}&filter=music_songs`);
-        const items = (data.items || []).filter(i => i.url && i.title).map(item => ({
-          id: item.url.replace('/watch?v=', ''),
-          title: item.title,
-          artist: (item.uploaderName || 'Unknown Artist').replace(' - Topic', ''),
-          cover: item.thumbnail,
-          duration: item.duration || 0,
-          isLocal: false
-        }));
-        statusEl.classList.add('hidden');
-        renderTrackRows(resultsEl, items);
-      } catch (err) {
-        statusEl.textContent = err.message;
+      await discoverLiveNodes();
+      const pipedPath = `/search?q=${encodeURIComponent(query)}&filter=music_songs`;
+
+      // 1. Custom Worker (if configured)
+      if (state.workerUrl) {
+        try {
+          const cleanBase = state.workerUrl.replace(/\/$/, '');
+          const data = await fetchJsonWithTimeout(`${cleanBase}?path=${encodeURIComponent(pipedPath)}`, 5000);
+          const items = normalizePipedSearch(data);
+          if (items.length) {
+            statusEl.classList.add('hidden');
+            renderTrackRows(resultsEl, items);
+            return;
+          }
+        } catch (_) {}
       }
+
+      // 2. Try Top 6 Live Piped Instances
+      for (const base of state.pipedInstances.slice(0, 6)) {
+        try {
+          const data = await fetchJsonWithTimeout(`${base}${pipedPath}`, 4500);
+          const items = normalizePipedSearch(data);
+          if (items.length) {
+            promoteNode(state.pipedInstances, base);
+            statusEl.classList.add('hidden');
+            renderTrackRows(resultsEl, items);
+            return;
+          }
+        } catch (_) {}
+      }
+
+      // 3. Fallback to Live Invidious Instances
+      for (const base of state.invidiousInstances.slice(0, 5)) {
+        try {
+          const data = await fetchJsonWithTimeout(`${base}/api/v1/search?q=${encodeURIComponent(query)}&type=video`, 5000);
+          const items = normalizeInvidiousSearch(data);
+          if (items.length) {
+            promoteNode(state.invidiousInstances, base);
+            statusEl.classList.add('hidden');
+            renderTrackRows(resultsEl, items);
+            return;
+          }
+        } catch (_) {}
+      }
+
+      statusEl.textContent = 'All search nodes are currently busy. Please try again.';
     }
 
-    async function resolveAudioStream(videoId) {
-      const data = await fetchPiped(`/streams/${videoId}`);
-      const streams = data.audioStreams || [];
-      if (!streams.length) throw new Error('No audio stream found');
+    function normalizePipedSearch(data) {
+      return (data?.items || []).filter(i => i.url && i.title).map(item => ({
+        id: item.url.replace('/watch?v=', ''),
+        title: item.title,
+        artist: (item.uploaderName || 'Unknown Artist').replace(' - Topic', ''),
+        cover: item.thumbnail,
+        duration: item.duration || 0,
+        isLocal: false
+      }));
+    }
 
-      const m4a = streams
-        .filter(s => s.mimeType && s.mimeType.includes('mp4'))
-        .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-
-      if (m4a.length) return m4a[0].url;
-      streams.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-      return streams[0].url;
+    function normalizeInvidiousSearch(data) {
+      if (!Array.isArray(data)) return [];
+      return data.filter(i => i.type === 'video' && i.videoId && i.title).map(item => {
+        const thumb = item.videoThumbnails?.find(t => t.quality === 'medium' || t.quality === 'high')?.url
+          || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`;
+        return {
+          id: item.videoId,
+          title: item.title,
+          artist: (item.author || 'Unknown Artist').replace(' - Topic', ''),
+          cover: thumb,
+          duration: item.lengthSeconds || 0,
+          isLocal: false
+        };
+      });
     }
 
     // ==========================================
-    // 3. FLUID MESH COLOR EXTRACTION
+    // 3. STREAM RESOLVER & PLAYBACK FAILOVER
+    // ==========================================
+    function pickBestAudioUrl(streams, mimeKey = 'mimeType', bitrateKey = 'bitrate') {
+      if (!Array.isArray(streams) || !streams.length) return null;
+      const m4a = streams
+        .filter(s => s[mimeKey] && s[mimeKey].includes('mp4') && s.url)
+        .sort((a, b) => (b[bitrateKey] || 0) - (a[bitrateKey] || 0));
+      if (m4a.length) return m4a[0];
+
+      const anyAudio = streams
+        .filter(s => s.url)
+        .sort((a, b) => (b[bitrateKey] || 0) - (a[bitrateKey] || 0));
+      return anyAudio[0] || null;
+    }
+
+    async function tryPlayUrl(url) {
+      audio.src = url;
+      await audio.play();
+    }
+
+    async function resolveAndPlayRemote(videoId) {
+      await discoverLiveNodes();
+      const badgeEl = document.getElementById('audio-badge');
+
+      // 1. Custom Worker
+      if (state.workerUrl) {
+        try {
+          const cleanBase = state.workerUrl.replace(/\/$/, '');
+          const data = await fetchJsonWithTimeout(`${cleanBase}?path=${encodeURIComponent(`/streams/${videoId}`)}`, 5500);
+          const best = pickBestAudioUrl(data.audioStreams);
+          if (best?.url) {
+            await tryPlayUrl(best.url);
+            badgeEl.textContent = 'AAC • WORKER';
+            return;
+          }
+        } catch (_) {}
+      }
+
+      // 2. Live Piped Instances
+      for (const base of state.pipedInstances.slice(0, 6)) {
+        try {
+          const data = await fetchJsonWithTimeout(`${base}/streams/${videoId}`, 5000);
+          const best = pickBestAudioUrl(data.audioStreams);
+          if (best?.url) {
+            await tryPlayUrl(best.url);
+            promoteNode(state.pipedInstances, base);
+            badgeEl.textContent = 'AAC • PIPED';
+            return;
+          }
+        } catch (_) {}
+      }
+
+      // 3. Live Invidious Fallback
+      for (const base of state.invidiousInstances.slice(0, 5)) {
+        try {
+          const data = await fetchJsonWithTimeout(`${base}/api/v1/videos/${videoId}`, 5500);
+          const audioFormats = (data.adaptiveFormats || []).filter(f => f.type && f.type.startsWith('audio/'));
+          const best = pickBestAudioUrl(audioFormats, 'type', 'bitrate');
+          if (best) {
+            // Try direct URL first, then local Invidious proxy if direct is blocked
+            const candidates = [best.url];
+            if (best.itag) {
+              candidates.push(`${base}/latest_version?id=${videoId}&itag=${best.itag}&local=true`);
+            }
+            for (const url of candidates) {
+              try {
+                await tryPlayUrl(url);
+                promoteNode(state.invidiousInstances, base);
+                badgeEl.textContent = 'AAC • INVIDIOUS';
+                return;
+              } catch (_) {}
+            }
+          }
+        } catch (_) {}
+      }
+
+      throw new Error('All streaming nodes busy. Tap to retry.');
+    }
+
+    // ==========================================
+    // 4. FLUID MESH COLOR EXTRACTION
     // ==========================================
     function updateMeshColors(imgUrl) {
       if (!imgUrl) return;
@@ -649,7 +819,6 @@
           ctx.drawImage(img, 0, 0, 24, 24);
           const data = ctx.getImageData(0, 0, 24, 24).data;
 
-          // Sample top-left & bottom-right quadrants for 2 distinct colors
           let r1 = 0, g1 = 0, b1 = 0, c1 = 0;
           let r2 = 0, g2 = 0, b2 = 0, c2 = 0;
 
@@ -678,7 +847,7 @@
     }
 
     // ==========================================
-    // 4. APPLE MUSIC SYNCED LYRICS (LRCLIB)
+    // 5. APPLE MUSIC SYNCED LYRICS (LRCLIB)
     // ==========================================
     function parseLRC(lrcText) {
       const lines = lrcText.split('\n');
@@ -759,7 +928,7 @@
     }
 
     // ==========================================
-    // 5. PLAYBACK & MEDIA SESSION ENGINE
+    // 6. PLAYBACK & MEDIA SESSION ENGINE
     // ==========================================
     async function playTrackFromList(list, index) {
       state.queue = [...list];
@@ -776,16 +945,19 @@
       saveToRecent(track);
       loadLyrics(track);
 
-      document.getElementById('audio-badge').textContent = track.isLocal ? 'LOSSLESS • LOCAL' : 'AAC • AD-FREE';
-
       try {
-        const src = track.isLocal ? track.localUrl : await resolveAudioStream(track.id);
-        audio.src = src;
-        await audio.play();
+        if (track.isLocal) {
+          document.getElementById('audio-badge').textContent = 'LOSSLESS • LOCAL';
+          await tryPlayUrl(track.localUrl);
+        } else {
+          document.getElementById('audio-badge').textContent = 'CONNECTING...';
+          await resolveAndPlayRemote(track.id);
+        }
         state.isPlaying = true;
         updatePlayStateUI();
         setupMediaSession(track);
       } catch (err) {
+        document.getElementById('audio-badge').textContent = 'OFFLINE • RETRY';
         showToast(err.message || 'Playback error');
         state.isPlaying = false;
         updatePlayStateUI();
@@ -854,7 +1026,7 @@
     });
 
     // ==========================================
-    // 6. UI RENDERING & APPLE MUSIC STATE
+    // 7. UI RENDERING & APPLE MUSIC STATE
     // ==========================================
     function updatePlayerUI(track) {
       const cover = track.cover || FALLBACK_COVER;
@@ -887,7 +1059,6 @@
     }
 
     function setSheetMode(mode) {
-      // Toggle off back to 'art' if tapping active mode
       state.sheetMode = state.sheetMode === mode ? 'art' : mode;
 
       const isArt = state.sheetMode === 'art';
@@ -895,11 +1066,9 @@
       document.getElementById('stage-lyrics').classList.toggle('hidden', state.sheetMode !== 'lyrics');
       document.getElementById('stage-queue').classList.toggle('hidden', state.sheetMode !== 'queue');
 
-      // Compact top header appears when Lyrics or Queue is open (Apple Music behavior)
       document.getElementById('sheet-compact-header').classList.toggle('hidden', isArt);
       document.getElementById('sheet-standard-meta').classList.toggle('hidden', !isArt);
 
-      // Highlight active bottom icon
       const lBtn = document.getElementById('btn-mode-lyrics');
       const qBtn = document.getElementById('btn-mode-queue');
       lBtn.className = `p-2.5 rounded-xl transition ${state.sheetMode === 'lyrics' ? 'bg-white text-black' : 'text-white/60 hover:text-white'}`;
@@ -944,7 +1113,6 @@
       renderHomeRecent();
     }
 
-    // Apple Music Clean Track List Row
     function renderTrackRows(container, tracks, activeIdx = -1) {
       if (!tracks.length) {
         container.innerHTML = '<p class="text-xs text-zinc-500 text-center py-8">No songs found.</p>';
@@ -966,7 +1134,6 @@
       });
     }
 
-    // Apple Music 2-Column Square Album Grid
     function renderSquareGrid(container, tracks) {
       if (!tracks.length) {
         container.innerHTML = '<p class="col-span-2 text-xs text-zinc-500 text-center py-8">Favorite or play songs to fill your library.</p>';
@@ -1011,7 +1178,7 @@
     }
 
     // ==========================================
-    // 7. NAVIGATION, GESTURES & EVENTS
+    // 8. NAVIGATION, GESTURES & EVENTS
     // ==========================================
     function switchTab(tab) {
       document.querySelectorAll('.nav-btn').forEach(b => {
@@ -1029,7 +1196,6 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    // Quick mixes & browse category cards jump straight into Search
     document.querySelectorAll('.quick-mix, .cat-card').forEach(btn => {
       btn.addEventListener('click', () => {
         const q = btn.dataset.q;
@@ -1039,7 +1205,6 @@
       });
     });
 
-    // Search input & cancel
     let searchTimer;
     document.getElementById('search-input').addEventListener('input', (e) => {
       clearTimeout(searchTimer);
@@ -1051,7 +1216,6 @@
       searchMusic('');
     });
 
-    // Library shortcuts
     document.getElementById('lib-row-liked').addEventListener('click', () => {
       if (state.liked.length) playTrackFromList(state.liked, 0);
       else showToast('Tap the star on any song to favorite it');
@@ -1061,7 +1225,6 @@
     });
     document.getElementById('lib-row-local').addEventListener('click', () => switchTab('local'));
 
-    // Local audio picker
     document.getElementById('local-file-input').addEventListener('change', (e) => {
       const files = Array.from(e.target.files || []);
       if (!files.length) return;
@@ -1078,7 +1241,6 @@
       showToast(`Loaded ${files.length} audio file(s)`);
     });
 
-    // Open / Close Fullscreen Now Playing Sheet + Touch Swipe Down
     const sheet = document.getElementById('player-sheet');
     document.getElementById('mini-tap-area').addEventListener('click', () => sheet.classList.add('open'));
     document.getElementById('sheet-drag-handle').addEventListener('click', () => sheet.classList.remove('open'));
@@ -1100,7 +1262,6 @@
       currentY = 0;
     });
 
-    // Transport & Controls
     document.getElementById('mini-play-pause').addEventListener('click', togglePlay);
     document.getElementById('btn-play-pause').addEventListener('click', togglePlay);
     document.getElementById('mini-next').addEventListener('click', playNext);
@@ -1116,11 +1277,9 @@
       audio.volume = parseFloat(e.target.value);
     });
 
-    // Lyrics & Queue Mode Switchers
     document.getElementById('btn-mode-lyrics').addEventListener('click', () => setSheetMode('lyrics'));
     document.getElementById('btn-mode-queue').addEventListener('click', () => setSheetMode('queue'));
 
-    // Shuffle & Repeat inside Queue
     document.getElementById('btn-shuffle').addEventListener('click', (e) => {
       state.shuffle = !state.shuffle;
       e.currentTarget.className = `px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${state.shuffle ? 'bg-white text-black' : 'bg-white/10 text-white/70'}`;
@@ -1131,7 +1290,6 @@
       e.currentTarget.className = `px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${state.repeat ? 'bg-white text-black' : 'bg-white/10 text-white/70'}`;
     });
 
-    // Clear recent & Settings
     document.getElementById('btn-clear-recent').addEventListener('click', () => {
       state.recent = [];
       localStorage.removeItem('bytemusic_recent');
@@ -1139,7 +1297,13 @@
     });
     document.getElementById('btn-settings').addEventListener('click', () => {
       document.getElementById('worker-url-input').value = state.workerUrl;
+      updateNodeHealthUI();
       document.getElementById('settings-modal').classList.remove('hidden');
+    });
+    document.getElementById('btn-refresh-nodes').addEventListener('click', async () => {
+      showToast('Refreshing live nodes...');
+      await discoverLiveNodes(true);
+      showToast('Node list updated');
     });
     document.getElementById('btn-close-settings').addEventListener('click', () => {
       state.workerUrl = document.getElementById('worker-url-input').value.trim();
@@ -1152,6 +1316,7 @@
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
+    discoverLiveNodes();
     renderHomeRecent();
     renderLibrary();
   </script>
