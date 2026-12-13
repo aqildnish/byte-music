@@ -3,6 +3,7 @@
     FALLBACK_COVER,
     fetchHdArtwork,
     fetchTrendingTopPicks,
+    searchDualCatalog,
     searchTracks,
     fetchLyrics,
     searchLyricsCandidates,
@@ -11,16 +12,20 @@
 
   const state = {
     enginePref: localStorage.getItem('bytemusic_engine') || 'hybrid',
+    ytApiKey: localStorage.getItem('bytemusic_yt_api_key') || '',
     activeEngine: 'audio',
     ytPlayer: null,
     ytReady: false,
     ytTimer: null,
+    ytPendingId: null,
     queue: [],
     currentIndex: -1,
     isPlaying: false,
     shuffle: false,
     repeat: false,
     sheetMode: 'art',
+    searchFilter: 'all',
+    searchResultsData: { official: [], youtube: [] },
     lyrics: [],
     activeLyricIdx: -1,
     lyricOffsets: JSON.parse(localStorage.getItem('bytemusic_lyric_offsets') || '{}'),
@@ -38,7 +43,7 @@
   const pipVideo = document.getElementById('pip-video');
 
   // ==========================================
-  // 1. iOS AUDIO SESSION API (Enables Background & Lock-Screen Playback)
+  // 1. iOS AUDIO SESSION API (Enables Background & Lock-Screen Playback for AAC)
   // ==========================================
   function activateIosPlaybackSession() {
     try {
@@ -49,12 +54,12 @@
   }
 
   activateIosPlaybackSession();
-  ['touchstart', 'click'].forEach(evt => {
+  ['touchstart', 'click'].forEach((evt) => {
     document.addEventListener(evt, activateIosPlaybackSession, { passive: true });
   });
 
   // ==========================================
-  // 2. ON-DEMAND YOUTUBE PLAYER
+  // 2. YOUTUBE AUDIO-ONLY ENGINE (Pre-warmed on Search for Instant Mobile Tap)
   // ==========================================
   function loadYoutubeSdk() {
     return new Promise((resolve) => {
@@ -77,11 +82,29 @@
     return new Promise((resolve) => {
       if (state.ytPlayer) return resolve(state.ytReady);
       state.ytPlayer = new YT.Player('yt-player-host', {
-        height: '1',
-        width: '1',
-        playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, modestbranding: 1, playsinline: 1, rel: 0 },
+        height: '100%',
+        width: '100%',
+        playerVars: {
+          autoplay: 1,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
+          modestbranding: 1,
+          playsinline: 1,
+          rel: 0,
+          origin: window.location.origin
+        },
         events: {
-          onReady: () => { state.ytReady = true; resolve(true); },
+          onReady: () => {
+            state.ytReady = true;
+            if (state.ytPendingId && state.activeEngine === 'youtube') {
+              const vid = state.ytPendingId;
+              state.ytPendingId = null;
+              state.ytPlayer.setVolume(Math.round(audio.volume * 100));
+              state.ytPlayer.loadVideoById(vid);
+            }
+            resolve(true);
+          },
           onStateChange: (e) => {
             if (state.activeEngine !== 'youtube') return;
             if (e.data === YT.PlayerState.PLAYING) {
@@ -99,13 +122,13 @@
           },
           onError: () => {
             if (state.activeEngine === 'youtube') {
-              showToast('Track restricted—skipping to next');
-              setTimeout(playNext, 800);
+              showToast('YouTube track unavailable for embed—skipping');
+              setTimeout(playNext, 900);
             }
           }
         }
       });
-      setTimeout(() => resolve(state.ytReady), 2000);
+      setTimeout(() => resolve(state.ytReady), 2200);
     });
   }
 
@@ -127,35 +150,42 @@
     return `${m}:${s}`;
   }
 
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   function renderTopPicks(picks) {
     const listEl = document.getElementById('home-picks-list');
     if (!picks?.length) return;
     listEl.innerHTML = picks.map((p, idx) => `
       <button data-pick-idx="${idx}" class="top-pick-card relative flex-shrink-0 w-64 h-72 rounded-2xl overflow-hidden bg-zinc-900 border border-white/10 text-left flex flex-col justify-between p-4 shadow-xl active:scale-[0.98] transition">
-        <img src="${p.cover}" alt="${p.title}" class="absolute inset-0 w-full h-full object-cover" loading="lazy" />
+        <img src="${p.cover}" alt="${escapeHtml(p.title)}" class="absolute inset-0 w-full h-full object-cover" loading="lazy" />
         <div class="absolute inset-0 bg-gradient-to-t from-black/95 via-black/35 to-black/30"></div>
         <div class="relative z-10 flex items-center justify-between">
-          <span class="px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md text-[10px] font-bold uppercase tracking-widest text-white/95 border border-white/10">${p.tag}</span>
+          <span class="px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md text-[10px] font-bold uppercase tracking-widest text-white/95 border border-white/10">${escapeHtml(p.tag)}</span>
           <span class="w-8 h-8 rounded-full bg-[#fa243c] text-white flex items-center justify-center shadow-lg">
             <svg class="w-4 h-4 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
           </span>
         </div>
         <div class="relative z-10">
-          <h3 class="text-xl font-extrabold leading-tight line-clamp-2 text-white drop-shadow">${p.title}</h3>
-          <p class="text-xs font-medium text-white/80 truncate mt-1">${p.artist}</p>
+          <h3 class="text-xl font-extrabold leading-tight line-clamp-2 text-white drop-shadow">${escapeHtml(p.title)}</h3>
+          <p class="text-xs font-medium text-white/80 truncate mt-1">${escapeHtml(p.artist)}</p>
         </div>
       </button>
     `).join('');
 
-    listEl.querySelectorAll('.top-pick-card').forEach(btn => {
+    listEl.querySelectorAll('.top-pick-card').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const pick = picks[parseInt(btn.dataset.pickIdx, 10)];
         if (!pick) return;
         activateIosPlaybackSession();
-        // Synchronously bless <audio> inside the tap event before awaiting search
         if (audio.paused) audio.load();
         showToast(`Playing ${pick.title}...`);
-        const results = await searchTracks(pick.query, state.enginePref);
+        const results = await searchTracks(pick.query, state.enginePref, state.ytApiKey);
         if (results.length) {
           results[0].cover = pick.cover;
           results[0].isHdUpgraded = true;
@@ -179,15 +209,85 @@
     }
   }
 
+  // ==========================================
+  // 4. DUAL SEARCH (Official Music + YouTube Live/Acoustic)
+  // ==========================================
+  function updateFilterPillsUI() {
+    document.querySelectorAll('.filter-pill').forEach((btn) => {
+      const active = btn.dataset.filter === state.searchFilter;
+      btn.className = active
+        ? 'filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#fa243c] text-white transition flex-shrink-0'
+        : 'filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10 transition flex-shrink-0';
+    });
+  }
+
+  function renderDualSearchResults() {
+    const resultsEl = document.getElementById('search-results');
+    const statusEl = document.getElementById('search-status');
+    const { official, youtube } = state.searchResultsData;
+
+    const showOfficial = state.searchFilter === 'all' || state.searchFilter === 'official';
+    const showYoutube = state.searchFilter === 'all' || state.searchFilter === 'youtube';
+
+    const visibleOfficial = showOfficial ? official : [];
+    const visibleYoutube = showYoutube ? youtube : [];
+
+    if (!visibleOfficial.length && !visibleYoutube.length) {
+      statusEl.textContent = 'No results found for this filter. Try switching to "All" or another query.';
+      statusEl.classList.remove('hidden');
+      resultsEl.innerHTML = '';
+      return;
+    }
+
+    statusEl.classList.add('hidden');
+    let html = '';
+
+    if (visibleOfficial.length) {
+      html += `
+        <div class="space-y-1">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold tracking-tight text-white">Official Music</h2>
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-400">320KBPS AAC • LOCK-SCREEN</span>
+          </div>
+          <div id="search-sec-official" class="divide-y divide-white/10"></div>
+        </div>
+      `;
+    }
+
+    if (visibleYoutube.length) {
+      html += `
+        <div class="space-y-1">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold tracking-tight text-white">YouTube Audio — Live & Covers</h2>
+            <span class="px-2 py-0.5 rounded bg-red-500/15 text-[10px] font-bold tracking-wider text-red-400">SCREEN ON</span>
+          </div>
+          <div id="search-sec-youtube" class="divide-y divide-white/10"></div>
+        </div>
+      `;
+    }
+
+    resultsEl.innerHTML = html;
+
+    if (visibleOfficial.length) {
+      renderTrackRows(document.getElementById('search-sec-official'), visibleOfficial);
+    }
+    if (visibleYoutube.length) {
+      renderTrackRows(document.getElementById('search-sec-youtube'), visibleYoutube);
+    }
+  }
+
   async function handleSearch(query) {
     const statusEl = document.getElementById('search-status');
     const resultsEl = document.getElementById('search-results');
     const browseEl = document.getElementById('browse-categories');
+    const pillsEl = document.getElementById('search-filter-pills');
     const cancelBtn = document.getElementById('btn-search-cancel');
 
     if (!query.trim()) {
+      state.searchResultsData = { official: [], youtube: [] };
       resultsEl.innerHTML = '';
       statusEl.classList.add('hidden');
+      pillsEl.classList.add('hidden');
       browseEl.classList.remove('hidden');
       cancelBtn.classList.add('hidden');
       return;
@@ -195,26 +295,34 @@
 
     browseEl.classList.add('hidden');
     cancelBtn.classList.remove('hidden');
-    statusEl.textContent = `Searching "${query}"...`;
+    pillsEl.classList.remove('hidden');
+    updateFilterPillsUI();
+
+    statusEl.textContent = `Searching Official & YouTube Audio for "${query}"...`;
     statusEl.classList.remove('hidden');
 
-    const tracks = await searchTracks(query, state.enginePref);
-    if (tracks.length) {
-      statusEl.classList.add('hidden');
-      renderTrackRows(resultsEl, tracks);
+    // Pre-warm YouTube IFrame player while searching so tapping a YouTube result is instant & synchronous
+    ensureYtPlayer();
+
+    if (state.enginePref === 'youtube') {
+      const ytOnly = await searchTracks(query, 'youtube', state.ytApiKey);
+      state.searchResultsData = { official: [], youtube: ytOnly };
     } else {
-      statusEl.textContent = `No results found for "${query}". Try another search.`;
-      resultsEl.innerHTML = '';
+      state.searchResultsData = await searchDualCatalog(query, state.ytApiKey);
     }
+
+    renderDualSearchResults();
   }
 
   // ==========================================
-  // 4. PLAYBACK & LOCK-SCREEN MEDIA SESSION
+  // 5. PLAYBACK & LOCK-SCREEN MEDIA SESSION
   // ==========================================
   async function playTrackFromList(list, index) {
     activateIosPlaybackSession();
-    // Synchronously bless <audio> element inside user tap gesture for iOS WebKit
-    if (audio.paused) audio.load();
+    const targetTrack = list[index];
+    if (targetTrack && targetTrack.source !== 'youtube' && audio.paused) {
+      audio.load();
+    }
     state.queue = [...list];
     state.currentIndex = index;
     await startCurrentTrack();
@@ -231,20 +339,6 @@
     renderSheetQueue();
     updateOffsetLabel(track);
     loadTrackLyrics(track);
-
-    // Auto-upgrade legacy YouTube entries saved in Recent/Favorites when Hybrid mode is active
-    if (!track.isLocal && track.source === 'youtube' && state.enginePref === 'hybrid') {
-      const upgraded = await searchTracks(`${track.title} ${track.artist}`, 'hybrid');
-      const aacMatch = upgraded.find(t => t.source === 'saavn' && t.streamUrl);
-      if (aacMatch) {
-        track.id = aacMatch.id;
-        track.source = 'saavn';
-        track.streamUrl = aacMatch.streamUrl;
-        if (!track.isHdUpgraded && aacMatch.cover) track.cover = aacMatch.cover;
-        state.liked = state.liked.map(t => (t.title === track.title && t.artist === track.artist) ? { ...track } : t);
-        localStorage.setItem('bytemusic_liked', JSON.stringify(state.liked));
-      }
-    }
 
     if (!track.isLocal && !track.isHdUpgraded) {
       fetchHdArtwork(track.title, track.artist, track.cover).then((hdUrl) => {
@@ -271,19 +365,24 @@
           try { state.ytPlayer.stopVideo(); } catch (_) {}
         }
         state.activeEngine = 'audio';
+        syncStageVisibility();
         badgeEl.textContent = track.isLocal ? 'LOSSLESS • LOCAL' : '320KBPS AAC';
         audio.src = track.isLocal ? track.localUrl : track.streamUrl;
         await audio.play();
       } else {
         audio.pause();
         state.activeEngine = 'youtube';
-        badgeEl.textContent = 'YOUTUBE (SCREEN ON)';
-        const ready = await ensureYtPlayer();
-        if (ready && state.ytPlayer) {
+        syncStageVisibility();
+        badgeEl.textContent = 'YOUTUBE AUDIO (SCREEN ON)';
+
+        if (state.ytReady && state.ytPlayer) {
+          // Synchronous loadVideoById preserves mobile tap-to-play gesture!
           state.ytPlayer.setVolume(Math.round(audio.volume * 100));
           state.ytPlayer.loadVideoById(track.id);
         } else {
-          throw new Error('Player still loading—tap again');
+          state.ytPendingId = track.id;
+          showToast('Starting YouTube Audio...');
+          await ensureYtPlayer();
         }
       }
 
@@ -411,7 +510,7 @@
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title,
       artist: track.artist,
-      album: 'ByteMusic',
+      album: track.source === 'youtube' ? 'ByteMusic • YouTube Audio' : 'ByteMusic',
       artwork: track.cover ? [
         { src: track.cover, sizes: '512x512', type: 'image/jpeg' }
       ] : []
@@ -436,7 +535,7 @@
   }
 
   // ==========================================
-  // 5. FLOATING PICTURE-IN-PICTURE (Desktop / Android)
+  // 6. FLOATING PICTURE-IN-PICTURE (Desktop / Android)
   // ==========================================
   function renderPipFrame() {
     if (!state.pipCanvas) return;
@@ -507,7 +606,7 @@
   function toggleFloatingPiP() {
     const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     if (isIos) {
-      showToast('On iPhone, switch apps or lock screen—audio continues in Dynamic Island & Control Center');
+      showToast('On iPhone, switch apps or lock screen—Official AAC plays in Dynamic Island & Control Center');
       return;
     }
 
@@ -546,7 +645,7 @@
   pipVideo.addEventListener('leavepictureinpicture', cleanupPip);
 
   // ==========================================
-  // 6. FLUID MESH COLOR & COVER HELPERS
+  // 7. FLUID MESH COLOR & COVER HELPERS
   // ==========================================
   function applyCoverImages(coverUrl) {
     const src = coverUrl || FALLBACK_COVER;
@@ -599,7 +698,7 @@
   }
 
   // ==========================================
-  // 7. SYNCED LYRICS UI, OFFSET & MANUAL MATCH
+  // 8. SYNCED LYRICS UI, OFFSET & MANUAL MATCH
   // ==========================================
   function getTrackOffset(track) {
     if (!track) return 0;
@@ -632,7 +731,7 @@
     container.innerHTML = state.lyrics.map((line, idx) => {
       const content = line.isInterlude
         ? '<span class="interlude-dot"></span><span class="interlude-dot"></span><span class="interlude-dot"></span>'
-        : line.text;
+        : escapeHtml(line.text);
       return `
         <p data-idx="${idx}" data-time="${line.time}"
            class="lyric-line text-[26px] sm:text-3xl font-bold cursor-pointer leading-tight tracking-tight">
@@ -641,7 +740,7 @@
       `;
     }).join('') + '<div class="h-36"></div>';
 
-    container.querySelectorAll('.lyric-line').forEach(el => {
+    container.querySelectorAll('.lyric-line').forEach((el) => {
       el.addEventListener('click', () => {
         const track = state.queue[state.currentIndex];
         const targetSec = Math.max(0, parseFloat(el.dataset.time) - getTrackOffset(track));
@@ -667,7 +766,7 @@
       if (res.type === 'synced') {
         renderSyncedLines(res.lines);
       } else {
-        container.innerHTML = `<div class="space-y-5 text-white/85 text-2xl font-bold leading-snug whitespace-pre-line pb-24">${res.text}</div>`;
+        container.innerHTML = `<div class="space-y-5 text-white/85 text-2xl font-bold leading-snug whitespace-pre-line pb-24">${escapeHtml(res.text)}</div>`;
       }
     } catch (_) {
       container.innerHTML = '<p class="text-white/45 text-lg font-bold text-center mt-24">No lyrics found. Tap "Fix Sync / Match" above to search manually.</p>';
@@ -718,8 +817,8 @@
       resultsEl.innerHTML = items.map((item, idx) => `
         <button data-lrc-idx="${idx}" class="lrc-pick-row w-full py-2.5 text-left flex items-center justify-between gap-2 active:bg-white/5">
           <div class="min-w-0 flex-1">
-            <p class="font-semibold text-white truncate">${item.trackName}</p>
-            <p class="text-zinc-400 truncate">${item.artistName} • ${formatTime(item.duration)}</p>
+            <p class="font-semibold text-white truncate">${escapeHtml(item.trackName)}</p>
+            <p class="text-zinc-400 truncate">${escapeHtml(item.artistName)} • ${formatTime(item.duration)}</p>
           </div>
           <span class="px-2 py-0.5 rounded text-[10px] font-bold ${item.hasSynced ? 'bg-[#fa243c]/20 text-[#fa243c]' : 'bg-white/10 text-zinc-400'}">
             ${item.hasSynced ? 'SYNCED' : 'PLAIN'}
@@ -727,14 +826,14 @@
         </button>
       `).join('');
 
-      resultsEl.querySelectorAll('.lrc-pick-row').forEach(btn => {
+      resultsEl.querySelectorAll('.lrc-pick-row').forEach((btn) => {
         btn.addEventListener('click', () => {
           const picked = items[parseInt(btn.dataset.lrcIdx, 10)];
           if (picked.hasSynced) {
             renderSyncedLines(parseLRC(picked.syncedLyrics));
           } else if (picked.plainLyrics) {
             state.lyrics = [];
-            document.getElementById('lyrics-scroll-area').innerHTML = `<div class="space-y-5 text-white/85 text-2xl font-bold leading-snug whitespace-pre-line pb-24">${picked.plainLyrics}</div>`;
+            document.getElementById('lyrics-scroll-area').innerHTML = `<div class="space-y-5 text-white/85 text-2xl font-bold leading-snug whitespace-pre-line pb-24">${escapeHtml(picked.plainLyrics)}</div>`;
           }
           modal.classList.add('hidden');
           showToast('Lyrics updated');
@@ -750,7 +849,7 @@
   }
 
   // ==========================================
-  // 8. UI RENDERING & LISTS
+  // 9. UI RENDERING & LISTS
   // ==========================================
   function updatePlayerUI(track) {
     document.getElementById('mini-player').classList.remove('hidden');
@@ -778,10 +877,19 @@
     artBox.classList.toggle('paused', !state.isPlaying);
   }
 
-  function setSheetMode(mode) {
-    state.sheetMode = state.sheetMode === mode ? 'art' : mode;
+  function syncStageVisibility() {
+    const stageArt = document.getElementById('stage-art');
     const isArt = state.sheetMode === 'art';
-    document.getElementById('stage-art').classList.toggle('hidden', !isArt);
+
+    if (isArt) {
+      stageArt.className = 'flex flex-col items-center justify-center h-full';
+    } else if (state.activeEngine === 'youtube') {
+      // Keep YouTube player mounted with valid dimensions so mobile browsers don't pause audio in Lyrics/Queue view
+      stageArt.className = 'opacity-0 pointer-events-none absolute inset-0 -z-10 flex flex-col items-center justify-center';
+    } else {
+      stageArt.className = 'hidden flex flex-col items-center justify-center h-full';
+    }
+
     document.getElementById('stage-lyrics').classList.toggle('hidden', state.sheetMode !== 'lyrics');
     document.getElementById('stage-queue').classList.toggle('hidden', state.sheetMode !== 'queue');
 
@@ -792,8 +900,13 @@
     document.getElementById('btn-mode-queue').className = `p-2.5 rounded-xl transition ${state.sheetMode === 'queue' ? 'bg-white text-black' : 'text-white/60 hover:text-white'}`;
   }
 
+  function setSheetMode(mode) {
+    state.sheetMode = state.sheetMode === mode ? 'art' : mode;
+    syncStageVisibility();
+  }
+
   function isLiked(track) {
-    return state.liked.some(t => t.id === track.id);
+    return state.liked.some((t) => t.id === track.id);
   }
 
   function toggleFavoriteCurrent() {
@@ -803,7 +916,7 @@
       return;
     }
     if (isLiked(track)) {
-      state.liked = state.liked.filter(t => t.id !== track.id);
+      state.liked = state.liked.filter((t) => t.id !== track.id);
       showToast('Removed from Favorites');
     } else {
       state.liked.unshift(track);
@@ -816,7 +929,7 @@
 
   function updateFavoriteButtons(track) {
     const fav = track && isLiked(track);
-    [document.getElementById('sheet-like'), document.getElementById('compact-like')].forEach(btn => {
+    [document.getElementById('sheet-like'), document.getElementById('compact-like')].forEach((btn) => {
       const svg = btn.querySelector('svg');
       svg.setAttribute('fill', fav ? '#fa243c' : 'none');
       svg.setAttribute('stroke', fav ? '#fa243c' : 'currentColor');
@@ -825,7 +938,7 @@
 
   function saveToRecent(track) {
     if (track.isLocal) return;
-    state.recent = [track, ...state.recent.filter(t => !(t.title === track.title && t.artist === track.artist))].slice(0, 12);
+    state.recent = [track, ...state.recent.filter((t) => t.id !== track.id)].slice(0, 12);
     localStorage.setItem('bytemusic_recent', JSON.stringify(state.recent));
     renderHomeRecent();
   }
@@ -837,16 +950,19 @@
     }
     container.innerHTML = tracks.map((t, idx) => `
       <div data-idx="${idx}" class="track-row flex items-center gap-3 py-2.5 active:bg-white/5 transition cursor-pointer">
-        <img src="${t.cover || FALLBACK_COVER}" alt="" class="w-12 h-12 rounded-[8px] object-cover bg-zinc-900 flex-shrink-0" loading="lazy" />
+        <div class="relative w-12 h-12 rounded-[8px] overflow-hidden bg-zinc-900 flex-shrink-0">
+          <img src="${t.cover || FALLBACK_COVER}" alt="" class="w-full h-full object-cover" loading="lazy" />
+          ${t.source === 'youtube' ? '<span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-red-600/95 text-[8px] font-extrabold text-white tracking-tight">YT</span>' : ''}
+        </div>
         <div class="min-w-0 flex-1">
-          <p class="text-[15px] font-medium ${idx === activeIdx ? 'text-[#fa243c]' : 'text-white'} truncate">${t.title}</p>
-          <p class="text-[13px] text-zinc-400 truncate">${t.artist}</p>
+          <p class="text-[15px] font-medium ${idx === activeIdx ? 'text-[#fa243c]' : 'text-white'} truncate">${escapeHtml(t.title)}</p>
+          <p class="text-[13px] text-zinc-400 truncate">${escapeHtml(t.artist)}</p>
         </div>
         <span class="text-xs text-zinc-500 tabular-nums">${t.duration ? formatTime(t.duration) : ''}</span>
       </div>
     `).join('');
 
-    container.querySelectorAll('.track-row').forEach(row => {
+    container.querySelectorAll('.track-row').forEach((row) => {
       row.addEventListener('click', () => playTrackFromList(tracks, parseInt(row.dataset.idx, 10)));
     });
   }
@@ -858,17 +974,18 @@
     }
     container.innerHTML = tracks.map((t, idx) => `
       <div data-idx="${idx}" class="grid-card space-y-1.5 cursor-pointer active:opacity-75 transition">
-        <div class="aspect-square w-full rounded-xl overflow-hidden bg-zinc-900 border border-white/10 shadow-md">
+        <div class="relative aspect-square w-full rounded-xl overflow-hidden bg-zinc-900 border border-white/10 shadow-md">
           <img src="${t.cover || FALLBACK_COVER}" alt="" class="w-full h-full object-cover" loading="lazy" />
+          ${t.source === 'youtube' ? '<span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-md text-[9px] font-bold text-red-400 border border-white/10">YT AUDIO</span>' : ''}
         </div>
         <div>
-          <p class="text-[13px] font-medium text-white truncate leading-tight">${t.title}</p>
-          <p class="text-[12px] text-zinc-400 truncate leading-tight mt-0.5">${t.artist}</p>
+          <p class="text-[13px] font-medium text-white truncate leading-tight">${escapeHtml(t.title)}</p>
+          <p class="text-[12px] text-zinc-400 truncate leading-tight mt-0.5">${escapeHtml(t.artist)}</p>
         </div>
       </div>
     `).join('');
 
-    container.querySelectorAll('.grid-card').forEach(card => {
+    container.querySelectorAll('.grid-card').forEach((card) => {
       card.addEventListener('click', () => playTrackFromList(tracks, parseInt(card.dataset.idx, 10)));
     });
   }
@@ -892,30 +1009,38 @@
   }
 
   // ==========================================
-  // 9. NAVIGATION, MINI-PLAYER GESTURES & EVENTS
+  // 10. NAVIGATION, MINI-PLAYER GESTURES & EVENTS
   // ==========================================
   function switchTab(tab) {
-    document.querySelectorAll('.nav-btn').forEach(b => {
+    document.querySelectorAll('.nav-btn').forEach((b) => {
       const active = b.dataset.tab === tab;
       b.classList.toggle('text-[#fa243c]', active);
       b.classList.toggle('text-zinc-500', !active);
     });
-    ['home', 'search', 'library', 'local'].forEach(v => {
+    ['home', 'search', 'library', 'local'].forEach((v) => {
       document.getElementById(`view-${v}`).classList.toggle('hidden', v !== tab);
     });
     if (tab === 'library') renderLibrary();
   }
 
-  document.querySelectorAll('.nav-btn').forEach(btn => {
+  document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
-  document.querySelectorAll('.cat-card').forEach(btn => {
+  document.querySelectorAll('.cat-card').forEach((btn) => {
     btn.addEventListener('click', () => {
       const q = btn.dataset.q;
       switchTab('search');
       document.getElementById('search-input').value = q;
       handleSearch(q);
+    });
+  });
+
+  document.querySelectorAll('.filter-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.searchFilter = btn.dataset.filter;
+      updateFilterPillsUI();
+      renderDualSearchResults();
     });
   });
 
@@ -1059,30 +1184,34 @@
   });
   document.getElementById('btn-settings').addEventListener('click', () => {
     document.getElementById('engine-pref-select').value = state.enginePref;
+    document.getElementById('yt-api-key-input').value = state.ytApiKey;
     document.getElementById('settings-modal').classList.remove('hidden');
   });
   document.getElementById('btn-close-settings').addEventListener('click', () => {
     state.enginePref = document.getElementById('engine-pref-select').value;
+    state.ytApiKey = document.getElementById('yt-api-key-input').value.trim();
     localStorage.setItem('bytemusic_engine', state.enginePref);
+    localStorage.setItem('bytemusic_yt_api_key', state.ytApiKey);
     document.getElementById('settings-modal').classList.add('hidden');
-    showToast('Engine settings saved');
+    showToast('Settings saved');
   });
   document.getElementById('btn-force-update').addEventListener('click', async () => {
     localStorage.setItem('bytemusic_engine', 'hybrid');
     localStorage.removeItem('bytemusic_top_picks');
+    localStorage.removeItem('bytemusic_yt_search_cache_v1');
     if ('caches' in window) {
       const keys = await caches.keys();
-      await Promise.all(keys.map(k => caches.delete(k)));
+      await Promise.all(keys.map((k) => caches.delete(k)));
     }
     if ('serviceWorker' in navigator) {
       const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map(r => r.unregister()));
+      await Promise.all(regs.map((r) => r.unregister()));
     }
     location.reload();
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js?v=12').catch(() => {});
+    navigator.serviceWorker.register('/sw.js?v=13').catch(() => {});
   }
   initTopPicks();
   renderHomeRecent();
