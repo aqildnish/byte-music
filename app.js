@@ -3,13 +3,17 @@
     FALLBACK_COVER,
     fetchHdArtwork,
     fetchTrendingTopPicks,
-    getYoutubeProxyStreamUrl,
+    resolveBestYoutubeAudioUrl,
     searchDualCatalog,
     searchTracks,
     fetchLyrics,
     searchLyricsCandidates,
     parseLRC
   } = window.ByteAPI;
+
+  // Tiny 0.1s silent WAV to unlock iOS Safari <audio> synchronously inside user tap gestures
+  const SILENT_WAV =
+    'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
   const state = {
     enginePref: localStorage.getItem('bytemusic_engine') || 'hybrid',
@@ -38,17 +42,29 @@
     pipCanvas: null,
     pipImg: null,
     pipImgClean: false,
-    pipInterval: null
+    pipInterval: null,
+    pipAudioCtx: null
   };
 
   const audio = document.getElementById('audio-player');
   const pipVideo = document.getElementById('pip-video');
 
-  // Ensure pipVideo supports inline + WebKit PiP on iOS Safari
+  // Keep pipVideo mounted with non-zero dimensions (never display:none) so iOS WebKit PiP activates
+  pipVideo.classList.remove('hidden');
   pipVideo.setAttribute('playsinline', '');
   pipVideo.setAttribute('webkit-playsinline', '');
   pipVideo.removeAttribute('disablePictureInPicture');
   pipVideo.muted = true;
+  Object.assign(pipVideo.style, {
+    position: 'fixed',
+    bottom: '1px',
+    right: '1px',
+    width: '2px',
+    height: '2px',
+    opacity: '0.01',
+    pointerEvents: 'none',
+    zIndex: '-1'
+  });
 
   // ==========================================
   // 1. iOS AUDIO SESSION API (Background & Lock-Screen Playback)
@@ -94,9 +110,8 @@
         width: '100%',
         playerVars: {
           autoplay: 1,
-          controls: 0,
-          disablekb: 1,
-          fs: 0,
+          controls: 1,
+          fs: 1,
           modestbranding: 1,
           playsinline: 1,
           rel: 0,
@@ -191,7 +206,10 @@
         const pick = picks[parseInt(btn.dataset.pickIdx, 10)];
         if (!pick) return;
         activateIosPlaybackSession();
-        if (audio.paused) audio.load();
+        if (audio.paused) {
+          audio.src = SILENT_WAV;
+          audio.play().catch(() => {});
+        }
         showToast(`Playing ${pick.title}...`);
         const results = await searchTracks(pick.query, state.enginePref, state.ytApiKey);
         if (results.length) {
@@ -336,7 +354,7 @@
     audio.removeAttribute('src');
     state.activeEngine = 'youtube';
     syncStageVisibility();
-    badgeEl.textContent = 'YOUTUBE (SCREEN ON)';
+    badgeEl.textContent = 'YOUTUBE (TAP VIDEO FOR PiP)';
 
     if (state.ytReady && state.ytPlayer) {
       state.ytPlayer.setVolume(Math.round(audio.volume * 100));
@@ -391,8 +409,20 @@
         audio.src = track.isLocal ? track.localUrl : track.streamUrl;
         await audio.play();
       } else {
+        // 1. Unlock iOS <audio> synchronously inside user tap before async M4A resolution
         badgeEl.textContent = 'EXTRACTING M4A...';
-        audio.src = getYoutubeProxyStreamUrl(track.id);
+        audio.src = SILENT_WAV;
+        await audio.play().catch(() => {});
+
+        // 2. Race iPhone residential IP APIs + Cloudflare Edge Proxy (~1-3s)
+        const resolvedUrl = await resolveBestYoutubeAudioUrl(track.id);
+        if (attemptId !== state.playAttemptId) return;
+
+        if (!resolvedUrl) {
+          throw new Error('No M4A stream resolved');
+        }
+
+        audio.src = resolvedUrl;
         await audio.play();
         if (attemptId === state.playAttemptId && state.activeEngine === 'audio') {
           badgeEl.textContent = 'YT M4A • LOCK-SCREEN';
@@ -506,7 +536,7 @@
   audio.addEventListener('loadedmetadata', syncMediaSessionPosition);
   audio.addEventListener('seeked', syncMediaSessionPosition);
   audio.addEventListener('play', () => {
-    if (state.activeEngine === 'audio') {
+    if (state.activeEngine === 'audio' && audio.src !== SILENT_WAV) {
       state.isPlaying = true;
       updatePlayStateUI();
       const track = state.queue[state.currentIndex];
@@ -518,20 +548,24 @@
     }
   });
   audio.addEventListener('pause', () => {
-    if (state.activeEngine === 'audio') {
+    if (state.activeEngine === 'audio' && audio.src !== SILENT_WAV) {
       state.isPlaying = false;
       updatePlayStateUI();
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
       syncMediaSessionPosition();
     }
   });
-  audio.addEventListener('ended', () => { if (state.activeEngine === 'audio') playNext(); });
+  audio.addEventListener('ended', () => {
+    if (state.activeEngine === 'audio' && audio.src !== SILENT_WAV) playNext();
+  });
   audio.addEventListener('timeupdate', () => {
-    if (state.activeEngine === 'audio') updateProgressBar(audio.currentTime, audio.duration);
+    if (state.activeEngine === 'audio' && audio.src !== SILENT_WAV) {
+      updateProgressBar(audio.currentTime, audio.duration);
+    }
   });
   audio.addEventListener('error', () => {
     const track = state.queue[state.currentIndex];
-    if (state.activeEngine === 'audio' && track?.source === 'youtube') {
+    if (state.activeEngine === 'audio' && track?.source === 'youtube' && audio.src !== SILENT_WAV) {
       startYoutubeFallbackIframe(track, document.getElementById('audio-badge'));
     }
   });
@@ -628,20 +662,39 @@
     }
   }
 
+  function buildCombinedPipStream() {
+    const stream = state.pipCanvas.captureStream(15);
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        if (!state.pipAudioCtx) state.pipAudioCtx = new AudioCtx();
+        if (state.pipAudioCtx.state === 'suspended') state.pipAudioCtx.resume();
+        const dest = state.pipAudioCtx.createMediaStreamDestination();
+        const osc = state.pipAudioCtx.createOscillator();
+        const gain = state.pipAudioCtx.createGain();
+        gain.gain.value = 0.0001;
+        osc.connect(gain);
+        gain.connect(dest);
+        osc.start();
+        const audioTrack = dest.stream.getAudioTracks()[0];
+        if (audioTrack) stream.addTrack(audioTrack);
+      }
+    } catch (_) {}
+    return stream;
+  }
+
   function cleanupPip() {
     clearInterval(state.pipInterval);
     state.pipInterval = null;
     pipVideo.pause();
-    pipVideo.classList.add('hidden');
   }
 
   async function toggleFloatingPiP() {
     if (state.activeEngine === 'youtube') {
-      showToast('PiP works with Official Music & YT M4A audio tracks');
+      showToast('Tap the YouTube video screen to enter YouTube PiP');
       return;
     }
 
-    // Exit if already active (WebKit iOS or Standard)
     if (pipVideo.webkitPresentationMode === 'picture-in-picture') {
       pipVideo.webkitSetPresentationMode('inline');
       cleanupPip();
@@ -653,7 +706,6 @@
       return;
     }
 
-    if (state.sheetMode !== 'art') setSheetMode('art');
     if (!state.pipCanvas) {
       state.pipCanvas = document.createElement('canvas');
       state.pipCanvas.width = 512;
@@ -662,20 +714,15 @@
     renderPipFrame();
 
     if (!pipVideo.srcObject && state.pipCanvas.captureStream) {
-      pipVideo.srcObject = state.pipCanvas.captureStream(15);
+      pipVideo.srcObject = buildCombinedPipStream();
     }
 
-    pipVideo.classList.remove('hidden');
     clearInterval(state.pipInterval);
     state.pipInterval = setInterval(renderPipFrame, 250);
 
     try {
       await pipVideo.play();
-      if (
-        pipVideo.webkitSupportsPresentationMode &&
-        pipVideo.webkitSupportsPresentationMode('picture-in-picture') &&
-        typeof pipVideo.webkitSetPresentationMode === 'function'
-      ) {
+      if (typeof pipVideo.webkitSetPresentationMode === 'function') {
         pipVideo.webkitSetPresentationMode('picture-in-picture');
         return;
       }
@@ -1263,7 +1310,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js?v=16').catch(() => {});
+    navigator.serviceWorker.register('/sw.js?v=17').catch(() => {});
   }
   initTopPicks();
   renderHomeRecent();
