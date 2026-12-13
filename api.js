@@ -139,23 +139,26 @@ window.ByteAPI = (() => {
   // 3. LIVE BROWSE CATEGORY COVERS
   // ==========================================
   async function fetchBrowseCategoryCovers() {
-    const categoryFeeds = [
-      'https://itunes.apple.com/us/rss/topsongs/limit=1/json',
-      'https://itunes.apple.com/my/rss/topsongs/limit=1/json',
-      'https://itunes.apple.com/us/rss/topsongs/limit=1/genre=51/json',
-      'https://itunes.apple.com/us/rss/topsongs/limit=1/genre=14/json',
-      'https://itunes.apple.com/us/rss/topsongs/limit=1/genre=15/json',
-      'https://itunes.apple.com/gb/rss/topsongs/limit=1/genre=2/json'
+    const queries = [
+      'Die With A Smile Lady Gaga',
+      'Siti Nurhaliza',
+      'APT ROSE Bruno Mars',
+      'Sabrina Carpenter Espresso',
+      'SZA Snooze',
+      'Coldplay Yellow Live'
     ];
 
     const results = await Promise.allSettled(
-      categoryFeeds.map(async (url) => {
-        const res = await fetchWithTimeout(url, {}, 5500);
+      queries.map(async (q) => {
+        const res = await fetchWithTimeout(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=1`,
+          {},
+          6000
+        );
         if (!res.ok) return '';
         const data = await res.json();
-        const entry = data?.feed?.entry?.[0];
-        const imgs = entry?.['im:image'] || [];
-        return upgradeItunesArt(imgs[imgs.length - 1]?.label || '');
+        const raw = data.results?.[0]?.artworkUrl100 || '';
+        return raw ? toHttps(raw).replace(/\/\d+x\d+bb\./, '/600x600bb.') : '';
       })
     );
 
