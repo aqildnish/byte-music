@@ -632,6 +632,13 @@
 
   document.getElementById('btn-pip').addEventListener('click', BytePlayer.toggleFloatingPiP);
 
+  document.getElementById('btn-visual-art').addEventListener('click', () => {
+    BytePlayer.setYtVisualMode('art');
+  });
+  document.getElementById('btn-visual-video').addEventListener('click', () => {
+    BytePlayer.setYtVisualMode('video');
+  });
+  
   document.getElementById('seek-slider').addEventListener('input', (e) => {
     BytePlayer.seekToPercent(parseFloat(e.target.value));
   });
