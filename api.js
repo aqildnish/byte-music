@@ -26,10 +26,24 @@ window.ByteAPI = (() => {
     'https://discoveryprovider2.audius.co'
   ];
 
+  const COBALT_INSTANCES = [
+    'https://cobalt-api.kwiatekmiki.com',
+    'https://cobalt-backend.canine.tools',
+    'https://api.cobalt.best'
+  ];
+
   const PIPED_INSTANCES = [
     'https://pipedapi.kavin.rocks',
     'https://api.piped.private.coffee',
-    'https://pipedapi.tokhmi.xyz'
+    'https://pipedapi.adminforge.de',
+    'https://pipedapi.leptons.xyz'
+  ];
+
+  const INVIDIOUS_INSTANCES = [
+    'https://inv.nadeko.net',
+    'https://invidious.nerdvpn.de',
+    'https://invidious.jing.rocks',
+    'https://iv.datura.network'
   ];
 
   const YT_CACHE_KEY = 'bytemusic_yt_search_cache_v1';
@@ -51,11 +65,11 @@ window.ByteAPI = (() => {
     return toHttps(url).replace(/\/\d+x\d+bb\./, '/1200x1200bb.');
   }
 
-  async function fetchWithTimeout(url, ms = 9000) {
+  async function fetchWithTimeout(url, options = {}, ms = 7000) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ms);
     try {
-      return await fetch(url, { signal: controller.signal });
+      return await fetch(url, { ...options, signal: controller.signal });
     } finally {
       clearTimeout(timer);
     }
@@ -68,7 +82,7 @@ window.ByteAPI = (() => {
     try {
       const cleanTitle = title.replace(/\(.*?\)|\[.*?\]|\|.*/g, '').trim();
       const q = encodeURIComponent(`${cleanTitle} ${artist}`.trim());
-      const res = await fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&entity=song&limit=3`, 6000);
+      const res = await fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&entity=song&limit=3`, {}, 6000);
       if (!res.ok) return fallbackUrl;
       const data = await res.json();
       const hit = data.results?.[0];
@@ -90,7 +104,7 @@ window.ByteAPI = (() => {
 
     for (const feed of feeds) {
       try {
-        const res = await fetchWithTimeout(feed.url, 7000);
+        const res = await fetchWithTimeout(feed.url, {}, 7000);
         if (!res.ok) continue;
         const data = await res.json();
         const entries = data?.feed?.entry || [];
@@ -138,7 +152,7 @@ window.ByteAPI = (() => {
   async function searchSaavn(query) {
     for (const base of SAAVN_ENDPOINTS) {
       try {
-        const res = await fetchWithTimeout(`${base}?query=${encodeURIComponent(query)}&page=0&limit=12`, 9000);
+        const res = await fetchWithTimeout(`${base}?query=${encodeURIComponent(query)}&page=0&limit=12`, {}, 8000);
         if (!res.ok) continue;
 
         const json = await res.json();
@@ -174,6 +188,7 @@ window.ByteAPI = (() => {
       try {
         const res = await fetchWithTimeout(
           `${host}/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=ByteMusic`,
+          {},
           8000
         );
         if (!res.ok) continue;
@@ -206,12 +221,80 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 4. YOUTUBE LIVE, ACOUSTIC & COVERS ENGINE
+  // 4. YOUTUBE M4A RESOLVER (Client Residential IP + Edge Proxy Race)
   // ==========================================
-  function getYoutubeProxyStreamUrl(videoId) {
-    return `/api/yt-stream?id=${encodeURIComponent(videoId)}`;
+  async function fetchClientCobaltM4a(host, videoId) {
+    const res = await fetchWithTimeout(
+      `${host}/`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          url: `https://www.youtube.com/watch?v=${videoId}`,
+          downloadMode: 'audio',
+          audioFormat: 'm4a'
+        })
+      },
+      3800
+    );
+    if (!res.ok) throw new Error('Cobalt HTTP error');
+    const data = await res.json();
+    if (!data?.url) throw new Error('No Cobalt URL');
+    return toHttps(data.url);
   }
 
+  async function fetchClientPipedM4a(host, videoId) {
+    const res = await fetchWithTimeout(`${host}/streams/${videoId}`, {}, 3800);
+    if (!res.ok) throw new Error('Piped HTTP error');
+    const data = await res.json();
+    const m4a = (data.audioStreams || [])
+      .filter((s) => s.url && (s.mimeType?.includes('audio/mp4') || s.format === 'M4A'))
+      .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+    if (!m4a[0]?.url) throw new Error('No Piped M4A');
+    return toHttps(m4a[0].url);
+  }
+
+  async function fetchClientInvidiousM4a(host, videoId) {
+    const res = await fetchWithTimeout(`${host}/api/v1/videos/${videoId}?fields=adaptiveFormats`, {}, 3800);
+    if (!res.ok) throw new Error('Invidious HTTP error');
+    const data = await res.json();
+    const m4a = (data.adaptiveFormats || [])
+      .filter((f) => f.url && (f.itag === 140 || f.type?.includes('audio/mp4')))
+      .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+    if (!m4a[0]?.url) throw new Error('No Invidious M4A');
+    const raw = m4a[0].url;
+    return toHttps(raw.startsWith('/') ? `${host}${raw}` : raw);
+  }
+
+  async function checkEdgeStreamReady(videoId) {
+    const proxyUrl = `/api/yt-stream?id=${encodeURIComponent(videoId)}`;
+    const res = await fetchWithTimeout(proxyUrl, { headers: { Range: 'bytes=0-1' } }, 4500);
+    if (!res.ok && res.status !== 206) throw new Error('Edge stream unavailable');
+    return proxyUrl;
+  }
+
+  // Races iPhone residential IP APIs against the Cloudflare edge proxy (~1-3s max)
+  async function resolveBestYoutubeAudioUrl(videoId) {
+    const candidates = [
+      checkEdgeStreamReady(videoId),
+      ...COBALT_INSTANCES.map((h) => fetchClientCobaltM4a(h, videoId)),
+      ...PIPED_INSTANCES.map((h) => fetchClientPipedM4a(h, videoId)),
+      ...INVIDIOUS_INSTANCES.map((h) => fetchClientInvidiousM4a(h, videoId))
+    ];
+
+    try {
+      return await Promise.any(candidates);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  // ==========================================
+  // 5. YOUTUBE SEARCH ENGINE
+  // ==========================================
   function getCachedYtSearch(qKey) {
     try {
       const store = JSON.parse(localStorage.getItem(YT_CACHE_KEY) || '{}');
@@ -245,7 +328,7 @@ window.ByteAPI = (() => {
 
     try {
       const keyParam = customApiKey ? `&key=${encodeURIComponent(customApiKey)}` : '';
-      const res = await fetchWithTimeout(`/api/yt-search?q=${encodeURIComponent(query)}${keyParam}`, 8000);
+      const res = await fetchWithTimeout(`/api/yt-search?q=${encodeURIComponent(query)}${keyParam}`, {}, 8000);
       if (res.ok) {
         const data = await res.json();
         tracks = (data.items || []).map((v) => ({
@@ -263,6 +346,7 @@ window.ByteAPI = (() => {
       try {
         const res = await fetchWithTimeout(
           `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=12&q=${encodeURIComponent(query)}&key=${encodeURIComponent(customApiKey)}`,
+          {},
           7000
         );
         if (res.ok) {
@@ -284,7 +368,7 @@ window.ByteAPI = (() => {
     if (!tracks.length) {
       for (const host of PIPED_INSTANCES) {
         try {
-          const res = await fetchWithTimeout(`${host}/search?q=${encodeURIComponent(query)}&filter=videos`, 5000);
+          const res = await fetchWithTimeout(`${host}/search?q=${encodeURIComponent(query)}&filter=videos`, {}, 5000);
           if (!res.ok) continue;
           const data = await res.json();
           const items = (data.items || []).filter((i) => i.url?.includes('/watch?v='));
@@ -332,7 +416,7 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 5. SYNCED LYRICS (LRCLIB)
+  // 6. SYNCED LYRICS (LRCLIB)
   // ==========================================
   function parseLRC(lrcText) {
     if (!lrcText) return [];
@@ -373,7 +457,7 @@ window.ByteAPI = (() => {
     if (duration > 0) params.set('duration', Math.round(duration));
 
     try {
-      const res = await fetchWithTimeout(`https://lrclib.net/api/get?${params.toString()}`, 6000);
+      const res = await fetchWithTimeout(`https://lrclib.net/api/get?${params.toString()}`, {}, 6000);
       if (res.ok) {
         const data = await res.json();
         if (data.syncedLyrics) return { type: 'synced', lines: parseLRC(data.syncedLyrics) };
@@ -391,7 +475,7 @@ window.ByteAPI = (() => {
 
   async function searchLyricsCandidates(query) {
     try {
-      const res = await fetchWithTimeout(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`, 6000);
+      const res = await fetchWithTimeout(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`, {}, 6000);
       if (!res.ok) return [];
       const list = await res.json();
       return (list || []).slice(0, 15).map((item) => ({
@@ -413,7 +497,7 @@ window.ByteAPI = (() => {
     fetchTrendingTopPicks,
     searchOfficialTracks,
     searchYoutubeTracks,
-    getYoutubeProxyStreamUrl,
+    resolveBestYoutubeAudioUrl,
     searchDualCatalog,
     searchTracks,
     fetchLyrics,
