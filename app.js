@@ -38,50 +38,86 @@
   const pipVideo = document.getElementById('pip-video');
 
   // ==========================================
-  // 1. LAZY YOUTUBE FALLBACK PLAYER
+  // 1. iOS AUDIO SESSION API (Enables Background & Lock-Screen Playback)
   // ==========================================
-  function initYtPlayer() {
-    if (state.ytPlayer || !window.YT?.Player) return;
-    state.ytPlayer = new YT.Player('yt-player-host', {
-      height: '1',
-      width: '1',
-      playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, modestbranding: 1, playsinline: 1, rel: 0 },
-      events: {
-        onReady: () => { state.ytReady = true; },
-        onStateChange: (e) => {
-          if (state.activeEngine !== 'youtube') return;
-          if (e.data === YT.PlayerState.PLAYING) {
-            state.isPlaying = true;
-            updatePlayStateUI();
-            startYtProgressLoop();
-          } else if (e.data === YT.PlayerState.PAUSED) {
-            state.isPlaying = false;
-            updatePlayStateUI();
-            stopYtProgressLoop();
-          } else if (e.data === YT.PlayerState.ENDED) {
-            stopYtProgressLoop();
-            playNext();
-          }
-        },
-        onError: () => {
-          if (state.activeEngine === 'youtube') {
-            showToast('Track restricted—skipping to next');
-            setTimeout(playNext, 800);
+  function activateIosPlaybackSession() {
+    try {
+      if ('audioSession' in navigator) {
+        navigator.audioSession.type = 'playback';
+      }
+    } catch (_) {}
+  }
+
+  activateIosPlaybackSession();
+  ['touchstart', 'click'].forEach(evt => {
+    document.addEventListener(evt, activateIosPlaybackSession, { passive: true });
+  });
+
+  // ==========================================
+  // 2. ON-DEMAND YOUTUBE PLAYER (Never loaded during native AAC playback)
+  // ==========================================
+  function loadYoutubeSdk() {
+    return new Promise((resolve) => {
+      if (window.YT?.Player) return resolve();
+      window.onYouTubeIframeAPIReady = () => resolve();
+      if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
+        const s = document.createElement('script');
+        s.src = 'https://www.youtube.com/iframe_api';
+        document.body.appendChild(s);
+      }
+      setTimeout(resolve, 2500);
+    });
+  }
+
+  async function ensureYtPlayer() {
+    if (state.ytReady && state.ytPlayer) return true;
+    await loadYoutubeSdk();
+    if (!window.YT?.Player) return false;
+
+    return new Promise((resolve) => {
+      if (state.ytPlayer) return resolve(state.ytReady);
+      state.ytPlayer = new YT.Player('yt-player-host', {
+        height: '1',
+        width: '1',
+        playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, modestbranding: 1, playsinline: 1, rel: 0 },
+        events: {
+          onReady: () => { state.ytReady = true; resolve(true); },
+          onStateChange: (e) => {
+            if (state.activeEngine !== 'youtube') return;
+            if (e.data === YT.PlayerState.PLAYING) {
+              state.isPlaying = true;
+              updatePlayStateUI();
+              startYtProgressLoop();
+            } else if (e.data === YT.PlayerState.PAUSED) {
+              state.isPlaying = false;
+              updatePlayStateUI();
+              stopYtProgressLoop();
+            } else if (e.data === YT.PlayerState.ENDED) {
+              stopYtProgressLoop();
+              playNext();
+            }
+          },
+          onError: () => {
+            if (state.activeEngine === 'youtube') {
+              showToast('Track restricted—skipping to next');
+              setTimeout(playNext, 800);
+            }
           }
         }
-      }
+      });
+      setTimeout(() => resolve(state.ytReady), 2000);
     });
   }
 
   // ==========================================
-  // 2. HELPERS & DYNAMIC TOP PICKS
+  // 3. HELPERS & DYNAMIC TOP PICKS
   // ==========================================
   function showToast(msg) {
     const t = document.getElementById('toast');
     t.textContent = msg;
     t.classList.remove('opacity-0');
     clearTimeout(t._timer);
-    t._timer = setTimeout(() => t.classList.add('opacity-0'), 2600);
+    t._timer = setTimeout(() => t.classList.add('opacity-0'), 2800);
   }
 
   function formatTime(sec) {
@@ -115,6 +151,7 @@
       btn.addEventListener('click', async () => {
         const pick = picks[parseInt(btn.dataset.pickIdx, 10)];
         if (!pick) return;
+        activateIosPlaybackSession();
         showToast(`Playing ${pick.title}...`);
         const results = await searchTracks(pick.query, state.enginePref);
         if (results.length) {
@@ -170,9 +207,10 @@
   }
 
   // ==========================================
-  // 3. PLAYBACK & LOCK-SCREEN MEDIA SESSION
+  // 4. PLAYBACK & LOCK-SCREEN MEDIA SESSION
   // ==========================================
   async function playTrackFromList(list, index) {
+    activateIosPlaybackSession();
     state.queue = [...list];
     state.currentIndex = index;
     await startCurrentTrack();
@@ -182,6 +220,7 @@
     const track = state.queue[state.currentIndex];
     if (!track) return;
 
+    activateIosPlaybackSession();
     stopYtProgressLoop();
     setupMediaSession(track);
     updatePlayerUI(track);
@@ -214,19 +253,15 @@
           try { state.ytPlayer.stopVideo(); } catch (_) {}
         }
         state.activeEngine = 'audio';
-        badgeEl.textContent = track.isLocal ? 'LOSSLESS • LOCAL' : '320KBPS AAC • LOCK-SCREEN READY';
+        badgeEl.textContent = track.isLocal ? 'LOSSLESS • LOCAL' : '320KBPS AAC';
         audio.src = track.isLocal ? track.localUrl : track.streamUrl;
         await audio.play();
       } else {
         audio.pause();
         state.activeEngine = 'youtube';
-        badgeEl.textContent = 'YOUTUBE STREAM';
-        if (!state.ytPlayer) initYtPlayer();
-        if (!state.ytReady) {
-          showToast('Initializing player...');
-          await new Promise(r => setTimeout(r, 1200));
-        }
-        if (state.ytReady && state.ytPlayer) {
+        badgeEl.textContent = 'YOUTUBE (SCREEN ON)';
+        const ready = await ensureYtPlayer();
+        if (ready && state.ytPlayer) {
           state.ytPlayer.setVolume(Math.round(audio.volume * 100));
           state.ytPlayer.loadVideoById(track.id);
         } else {
@@ -247,6 +282,7 @@
   function togglePlay() {
     const track = state.queue[state.currentIndex];
     if (!track) return;
+    activateIosPlaybackSession();
     if (state.activeEngine === 'youtube' && state.ytReady) {
       if (state.isPlaying) state.ytPlayer.pauseVideo();
       else state.ytPlayer.playVideo();
@@ -262,6 +298,7 @@
       if (dur) state.ytPlayer.seekTo((pct / 100) * dur, true);
     } else if (audio.duration) {
       audio.currentTime = (pct / 100) * audio.duration;
+      syncMediaSessionPosition();
     }
   }
 
@@ -291,6 +328,21 @@
     startCurrentTrack();
   }
 
+  function syncMediaSessionPosition() {
+    if (!('mediaSession' in navigator) || state.activeEngine !== 'audio') return;
+    const dur = audio.duration;
+    const cur = audio.currentTime;
+    if (Number.isFinite(dur) && dur > 0 && cur >= 0 && cur <= dur) {
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: dur,
+          playbackRate: audio.paused ? 0 : 1,
+          position: cur
+        });
+      } catch (_) {}
+    }
+  }
+
   function updateProgressBar(cur, dur) {
     const pct = dur ? (cur / dur) * 100 : 0;
     document.getElementById('mini-progress').style.width = `${pct}%`;
@@ -298,16 +350,6 @@
     document.getElementById('time-current').textContent = formatTime(cur);
     document.getElementById('time-remaining').textContent = `-${formatTime(dur ? dur - cur : 0)}`;
     syncLyricsHighlight(cur);
-
-    if ('mediaSession' in navigator && Number.isFinite(dur) && dur > 0 && cur >= 0 && cur <= dur) {
-      try {
-        navigator.mediaSession.setPositionState({
-          duration: dur,
-          playbackRate: state.isPlaying ? 1 : 0,
-          position: cur
-        });
-      } catch (_) {}
-    }
   }
 
   function startYtProgressLoop() {
@@ -323,11 +365,14 @@
     if (state.ytTimer) { clearInterval(state.ytTimer); state.ytTimer = null; }
   }
 
+  audio.addEventListener('loadedmetadata', syncMediaSessionPosition);
+  audio.addEventListener('seeked', syncMediaSessionPosition);
   audio.addEventListener('play', () => {
     if (state.activeEngine === 'audio') {
       state.isPlaying = true;
       updatePlayStateUI();
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+      syncMediaSessionPosition();
     }
   });
   audio.addEventListener('pause', () => {
@@ -335,6 +380,7 @@
       state.isPlaying = false;
       updatePlayStateUI();
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+      syncMediaSessionPosition();
     }
   });
   audio.addEventListener('ended', () => { if (state.activeEngine === 'audio') playNext(); });
@@ -349,21 +395,30 @@
       artist: track.artist,
       album: 'ByteMusic',
       artwork: track.cover ? [
-        { src: track.cover, sizes: '512x512', type: 'image/jpeg' },
-        { src: track.cover, sizes: '1000x1000', type: 'image/jpeg' }
+        { src: track.cover, sizes: '512x512', type: 'image/jpeg' }
       ] : []
     });
-    navigator.mediaSession.setActionHandler('play', togglePlay);
-    navigator.mediaSession.setActionHandler('pause', togglePlay);
+    navigator.mediaSession.setActionHandler('play', () => {
+      activateIosPlaybackSession();
+      if (state.activeEngine === 'audio') audio.play();
+      else if (state.ytReady) state.ytPlayer.playVideo();
+    });
+    navigator.mediaSession.setActionHandler('pause', () => {
+      if (state.activeEngine === 'audio') audio.pause();
+      else if (state.ytReady) state.ytPlayer.pauseVideo();
+    });
     navigator.mediaSession.setActionHandler('previoustrack', playPrev);
     navigator.mediaSession.setActionHandler('nexttrack', playNext);
     navigator.mediaSession.setActionHandler('seekto', (d) => {
-      if (d.seekTime != null && state.activeEngine === 'audio') audio.currentTime = d.seekTime;
+      if (d.seekTime != null && state.activeEngine === 'audio') {
+        audio.currentTime = d.seekTime;
+        syncMediaSessionPosition();
+      }
     });
   }
 
   // ==========================================
-  // 4. FLOATING PICTURE-IN-PICTURE (PiP)
+  // 5. FLOATING PICTURE-IN-PICTURE (Desktop / Android)
   // ==========================================
   function renderPipFrame() {
     if (!state.pipCanvas) return;
@@ -432,19 +487,19 @@
   }
 
   function toggleFloatingPiP() {
+    const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (isIos) {
+      showToast('On iPhone, switch apps or lock screen—audio continues in Dynamic Island & Control Center');
+      return;
+    }
+
     if (document.pictureInPictureElement) {
       document.exitPictureInPicture().catch(() => {});
       cleanupPip();
       return;
     }
-    if (pipVideo.webkitPresentationMode === 'picture-in-picture') {
-      pipVideo.webkitSetPresentationMode('inline');
-      cleanupPip();
-      return;
-    }
 
     if (state.sheetMode !== 'art') setSheetMode('art');
-
     if (!state.pipCanvas) {
       state.pipCanvas = document.createElement('canvas');
       state.pipCanvas.width = 512;
@@ -459,39 +514,21 @@
     pipVideo.classList.remove('hidden');
     clearInterval(state.pipInterval);
     state.pipInterval = setInterval(renderPipFrame, 250);
-    pipVideo.play().catch(() => {});
-
-    const enterPip = () => {
-      try {
-        if (pipVideo.webkitSupportsPresentationMode && pipVideo.webkitSupportsPresentationMode('picture-in-picture')) {
-          pipVideo.webkitSetPresentationMode('picture-in-picture');
-          showToast('Floating PiP active');
-        } else if (document.pictureInPictureEnabled && pipVideo.requestPictureInPicture) {
-          pipVideo.requestPictureInPicture().then(() => showToast('Floating PiP active')).catch(() => cleanupPip());
-        } else {
-          cleanupPip();
-          showToast('Re-add to Home Screen (v9) to unlock iOS PiP');
-        }
-      } catch (_) {
-        cleanupPip();
-        showToast('Re-add to Home Screen (v9) to unlock iOS PiP');
+    pipVideo.play().then(() => {
+      if (document.pictureInPictureEnabled && pipVideo.requestPictureInPicture) {
+        return pipVideo.requestPictureInPicture();
       }
-    };
-
-    if (pipVideo.readyState >= 1) {
-      enterPip();
-    } else {
-      pipVideo.addEventListener('loadedmetadata', enterPip, { once: true });
-    }
+      throw new Error('PiP unavailable');
+    }).catch(() => {
+      cleanupPip();
+      showToast('Floating PiP is not supported in this browser');
+    });
   }
 
   pipVideo.addEventListener('leavepictureinpicture', cleanupPip);
-  pipVideo.addEventListener('webkitpresentationmodechanged', () => {
-    if (pipVideo.webkitPresentationMode !== 'picture-in-picture') cleanupPip();
-  });
 
   // ==========================================
-  // 5. FLUID MESH COLOR & COVER HELPERS
+  // 6. FLUID MESH COLOR & COVER HELPERS
   // ==========================================
   function applyCoverImages(coverUrl) {
     const src = coverUrl || FALLBACK_COVER;
@@ -544,7 +581,7 @@
   }
 
   // ==========================================
-  // 6. SYNCED LYRICS UI, OFFSET & MANUAL MATCH
+  // 7. SYNCED LYRICS UI, OFFSET & MANUAL MATCH
   // ==========================================
   function getTrackOffset(track) {
     if (!track) return 0;
@@ -695,7 +732,7 @@
   }
 
   // ==========================================
-  // 7. UI RENDERING & LISTS
+  // 8. UI RENDERING & LISTS
   // ==========================================
   function updatePlayerUI(track) {
     document.getElementById('mini-player').classList.remove('hidden');
@@ -837,7 +874,7 @@
   }
 
   // ==========================================
-  // 8. NAVIGATION, MINI-PLAYER GESTURES & EVENTS
+  // 9. NAVIGATION, MINI-PLAYER GESTURES & EVENTS
   // ==========================================
   function switchTab(tab) {
     document.querySelectorAll('.nav-btn').forEach(b => {
@@ -1012,9 +1049,20 @@
     document.getElementById('settings-modal').classList.add('hidden');
     showToast('Engine settings saved');
   });
+  document.getElementById('btn-force-update').addEventListener('click', async () => {
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map(k => caches.delete(k)));
+    }
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(r => r.unregister()));
+    }
+    location.reload();
+  });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js?v=10').catch(() => {});
   }
   initTopPicks();
   renderHomeRecent();
