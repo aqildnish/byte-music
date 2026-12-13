@@ -1,0 +1,1159 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ByteMusic" />
+  <title>ByteMusic</title>
+  <link rel="manifest" href="manifest.json" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --am-red: #fa243c;
+      --c1: 250, 36, 60;
+      --c2: 88, 28, 135;
+      --safe-top: env(safe-area-inset-top, 16px);
+      --safe-bottom: env(safe-area-inset-bottom, 16px);
+    }
+
+    * {
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    input {
+      user-select: text;
+    }
+
+    body {
+      background-color: #000000;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
+      overscroll-behavior-y: none;
+      overflow: hidden;
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Apple Music Animated Fluid Mesh Background */
+    @keyframes floatBlob1 {
+      0%, 100% { transform: translate(0%, 0%) scale(1); }
+      50% { transform: translate(12%, 18%) scale(1.15); }
+    }
+    @keyframes floatBlob2 {
+      0%, 100% { transform: translate(0%, 0%) scale(1.1); }
+      50% { transform: translate(-15%, -12%) scale(0.95); }
+    }
+
+    .mesh-blob-1 {
+      background: radial-gradient(circle, rgba(var(--c1), 0.75) 0%, transparent 70%);
+      animation: floatBlob1 14s ease-in-out infinite;
+      transition: background 1.2s ease;
+    }
+    .mesh-blob-2 {
+      background: radial-gradient(circle, rgba(var(--c2), 0.75) 0%, transparent 70%);
+      animation: floatBlob2 18s ease-in-out infinite;
+      transition: background 1.2s ease;
+    }
+
+    /* Apple Music Thin Sliders */
+    input[type="range"].am-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+      height: 18px;
+    }
+    input[type="range"].am-slider::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
+    }
+    input[type="range"].am-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #ffffff;
+      margin-top: -3.5px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+      transition: transform 0.15s ease;
+    }
+    input[type="range"].am-slider:active::-webkit-slider-thumb {
+      transform: scale(1.45);
+    }
+
+    /* Fullscreen Player Sheet */
+    #player-sheet {
+      transform: translateY(100%);
+      transition: transform 0.4s cubic-bezier(0.32, 0.72, 0, 1);
+      will-change: transform;
+    }
+    #player-sheet.open {
+      transform: translateY(0);
+    }
+    #player-sheet.dragging {
+      transition: none;
+    }
+
+    /* Artwork Play/Pause Scaling */
+    #sheet-art-box {
+      transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.45s ease;
+    }
+    #sheet-art-box.playing {
+      transform: scale(1);
+      box-shadow: 0 24px 55px -12px rgba(0, 0, 0, 0.85);
+    }
+    #sheet-art-box.paused {
+      transform: scale(0.82);
+      box-shadow: 0 10px 25px -8px rgba(0, 0, 0, 0.6);
+    }
+
+    /* Apple Music Synced Lyrics */
+    .lyric-line {
+      transition: transform 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94), opacity 0.35s ease, filter 0.35s ease;
+      transform-origin: left center;
+      opacity: 0.35;
+      filter: blur(0.4px);
+    }
+    .lyric-line.active {
+      opacity: 1;
+      filter: blur(0);
+      transform: scale(1.04);
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body class="h-[100dvh] w-screen flex flex-col relative bg-black text-white">
+
+  <!-- Hidden Native Audio Engine -->
+  <audio id="audio-player" preload="auto" playsinline></audio>
+
+  <!-- MAIN SCROLLABLE VIEWPORT -->
+  <main id="main-scroll" class="flex-1 overflow-y-auto no-scrollbar pb-40" style="padding-top: calc(var(--safe-top) + 6px);">
+
+    <!-- ==========================================
+         TAB 1: HOME (APPLE MUSIC "LISTEN NOW")
+         ========================================== -->
+    <section id="view-home" class="px-5 space-y-7">
+      <!-- Large iOS Header -->
+      <div class="flex items-center justify-between pt-2">
+        <h1 class="text-[32px] font-bold tracking-tight">Home</h1>
+        <button id="btn-settings" class="w-9 h-9 rounded-full bg-zinc-900 border border-white/10 flex items-center justify-center text-[#fa243c] active:scale-90 transition" aria-label="Settings">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+        </button>
+      </div>
+
+      <!-- Top Picks Horizontal Cards -->
+      <div class="space-y-3">
+        <h2 class="text-xl font-bold tracking-tight">Top Picks for You</h2>
+        <div class="flex gap-3.5 overflow-x-auto no-scrollbar -mx-5 px-5">
+          <button data-q="Top Global Hits 2026" class="quick-mix flex-shrink-0 w-64 rounded-2xl overflow-hidden bg-gradient-to-br from-[#fa243c] via-rose-600 to-amber-600 p-4 text-left flex flex-col justify-between h-72 shadow-lg active:scale-[0.98] transition">
+            <div>
+              <span class="text-[10px] font-bold uppercase tracking-widest text-white/80">Made for You</span>
+              <h3 class="text-2xl font-extrabold leading-tight mt-1">Today’s Hits</h3>
+            </div>
+            <div class="bg-black/25 backdrop-blur-md rounded-xl p-3">
+              <p class="text-xs font-medium text-white/95">The biggest tracks right now, updated daily with zero ads.</p>
+            </div>
+          </button>
+
+          <button data-q="Chill R&B Late Night" class="quick-mix flex-shrink-0 w-64 rounded-2xl overflow-hidden bg-gradient-to-br from-indigo-600 via-purple-700 to-slate-900 p-4 text-left flex flex-col justify-between h-72 shadow-lg active:scale-[0.98] transition">
+            <div>
+              <span class="text-[10px] font-bold uppercase tracking-widest text-white/80">ByteMusic Chill</span>
+              <h3 class="text-2xl font-extrabold leading-tight mt-1">Midnight R&B</h3>
+            </div>
+            <div class="bg-black/25 backdrop-blur-md rounded-xl p-3">
+              <p class="text-xs font-medium text-white/95">Smooth vocals, atmospheric beats, and late-night vibes.</p>
+            </div>
+          </button>
+
+          <button data-q="Malay Indie Pop Hits" class="quick-mix flex-shrink-0 w-64 rounded-2xl overflow-hidden bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-900 p-4 text-left flex flex-col justify-between h-72 shadow-lg active:scale-[0.98] transition">
+            <div>
+              <span class="text-[10px] font-bold uppercase tracking-widest text-white/80">Local Spotlight</span>
+              <h3 class="text-2xl font-extrabold leading-tight mt-1">Nusantara Indie</h3>
+            </div>
+            <div class="bg-black/25 backdrop-blur-md rounded-xl p-3">
+              <p class="text-xs font-medium text-white/95">Essential Malaysian & regional indie favorites.</p>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Recently Played 2-Column Square Grid -->
+      <div id="home-recent-section" class="space-y-3 hidden">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xl font-bold tracking-tight flex items-center gap-1">
+            Recently Played
+            <svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          </h2>
+          <button id="btn-clear-recent" class="text-xs font-medium text-[#fa243c]">Clear</button>
+        </div>
+        <div id="home-recent-grid" class="grid grid-cols-2 gap-3.5"></div>
+      </div>
+    </section>
+
+    <!-- ==========================================
+         TAB 2: SEARCH (APPLE MUSIC BROWSE + SEARCH)
+         ========================================== -->
+    <section id="view-search" class="hidden px-5 space-y-5">
+      <div class="pt-2">
+        <h1 class="text-[32px] font-bold tracking-tight">Search</h1>
+      </div>
+
+      <!-- iOS Search Bar -->
+      <div class="flex items-center gap-2.5">
+        <div class="relative flex-1">
+          <svg class="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path stroke-linecap="round" d="M21 21l-4.35-4.35"/></svg>
+          <input id="search-input" type="search" placeholder="Artists, Songs, Lyrics, and More" autocomplete="off"
+            class="w-full bg-zinc-900 rounded-xl pl-9 pr-3 py-2.5 text-[15px] text-white placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-white/20 transition" />
+        </div>
+        <button id="btn-search-cancel" class="hidden text-[15px] font-medium text-[#fa243c] active:opacity-70">Cancel</button>
+      </div>
+
+      <!-- Apple Music Browse Categories Grid (Shown when search is empty) -->
+      <div id="browse-categories" class="space-y-3">
+        <h2 class="text-lg font-bold tracking-tight">Browse Categories</h2>
+        <div class="grid grid-cols-2 gap-3">
+          <button data-q="Pop Hits" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-pink-500 to-rose-600 p-3 text-left flex items-end active:scale-95 transition">
+            <span class="font-bold text-sm leading-tight">Pop</span>
+          </button>
+          <button data-q="Lo-Fi Hip Hop Beats" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-violet-600 to-indigo-700 p-3 text-left flex items-end active:scale-95 transition">
+            <span class="font-bold text-sm leading-tight">Lo-Fi & Chill</span>
+          </button>
+          <button data-q="R&B Soul Hits" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-amber-500 to-orange-600 p-3 text-left flex items-end active:scale-95 transition">
+            <span class="font-bold text-sm leading-tight">R&B</span>
+          </button>
+          <button data-q="K-Pop Hits" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-fuchsia-500 to-purple-700 p-3 text-left flex items-end active:scale-95 transition">
+            <span class="font-bold text-sm leading-tight">K-Pop</span>
+          </button>
+          <button data-q="Anime Openings & OST" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-sky-500 to-blue-700 p-3 text-left flex items-end active:scale-95 transition">
+            <span class="font-bold text-sm leading-tight">Anime</span>
+          </button>
+          <button data-q="Acoustic Focus Study" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-teal-500 to-emerald-700 p-3 text-left flex items-end active:scale-95 transition">
+            <span class="font-bold text-sm leading-tight">Focus</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Search Results -->
+      <div id="search-status" class="text-xs text-zinc-400 hidden"></div>
+      <div id="search-results" class="divide-y divide-white/10"></div>
+    </section>
+
+    <!-- ==========================================
+         TAB 3: LIBRARY (APPLE MUSIC LIST + GRID)
+         ========================================== -->
+    <section id="view-library" class="hidden px-5 space-y-6">
+      <div class="pt-2">
+        <h1 class="text-[32px] font-bold tracking-tight">Library</h1>
+      </div>
+
+      <!-- Apple Music Category Rows -->
+      <div class="divide-y divide-white/10 border-y border-white/10">
+        <button id="lib-row-liked" class="w-full py-3 flex items-center justify-between active:bg-white/5 transition">
+          <div class="flex items-center gap-3.5">
+            <svg class="w-6 h-6 text-[#fa243c]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
+            <span class="text-[17px] font-normal">Favorite Songs</span>
+          </div>
+          <div class="flex items-center gap-2 text-zinc-500">
+            <span id="liked-count" class="text-sm">0</span>
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          </div>
+        </button>
+
+        <button id="lib-row-local" class="w-full py-3 flex items-center justify-between active:bg-white/5 transition">
+          <div class="flex items-center gap-3.5">
+            <svg class="w-6 h-6 text-[#fa243c]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/></svg>
+            <span class="text-[17px] font-normal">Downloaded / Local Files</span>
+          </div>
+          <svg class="w-4 h-4 text-zinc-500" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+
+      <!-- Favorite Songs Square Grid -->
+      <div class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xl font-bold tracking-tight">Recently Added</h2>
+          <button id="btn-play-all-liked" class="hidden text-xs font-semibold text-[#fa243c] flex items-center gap-1">
+            <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            Play All
+          </button>
+        </div>
+        <div id="library-grid" class="grid grid-cols-2 gap-3.5"></div>
+      </div>
+    </section>
+
+    <!-- ==========================================
+         TAB 4: LOCAL DEVICE FILES
+         ========================================== -->
+    <section id="view-local" class="hidden px-5 space-y-5">
+      <div class="pt-2">
+        <h1 class="text-[32px] font-bold tracking-tight">Local Audio</h1>
+      </div>
+
+      <div class="p-6 rounded-2xl bg-zinc-900/90 border border-white/10 text-center space-y-3">
+        <div class="w-12 h-12 rounded-2xl bg-[#fa243c]/15 mx-auto flex items-center justify-center text-[#fa243c]">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/></svg>
+        </div>
+        <div>
+          <h2 class="text-base font-semibold">Import from Device</h2>
+          <p class="text-xs text-zinc-400 mt-1">Play offline MP3, M4A, FLAC, or WAV files stored on your phone.</p>
+        </div>
+        <label class="inline-block px-5 py-2.5 rounded-full bg-[#fa243c] text-white text-xs font-semibold cursor-pointer active:scale-95 transition">
+          Select Audio Files
+          <input id="local-file-input" type="file" accept="audio/*" multiple class="hidden" />
+        </label>
+      </div>
+
+      <div id="local-list" class="divide-y divide-white/10"></div>
+    </section>
+
+  </main>
+
+  <!-- ==========================================
+       APPLE MUSIC FLOATING GLASS MINI-PLAYER
+       ========================================== -->
+  <div id="mini-player" class="hidden fixed left-2.5 right-2.5 z-20 rounded-[14px] bg-zinc-800/80 backdrop-blur-2xl border border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.65)] overflow-hidden" style="bottom: calc(var(--safe-bottom) + 56px);">
+    <div class="flex items-center justify-between px-2.5 py-2 gap-2.5">
+      <div id="mini-tap-area" class="flex items-center gap-3 flex-1 min-w-0 cursor-pointer">
+        <img id="mini-cover" src="" alt="" class="w-10 h-10 rounded-[8px] object-cover bg-zinc-900 shadow flex-shrink-0" />
+        <div class="min-w-0 flex-1">
+          <p id="mini-title" class="text-[14px] font-semibold truncate leading-tight">Not Playing</p>
+          <p id="mini-artist" class="text-[12px] text-zinc-400 truncate leading-tight mt-0.5">ByteMusic</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-0.5">
+        <button id="mini-play-pause" class="p-2 text-white active:scale-90 transition" aria-label="Play or Pause">
+          <svg id="mini-play-icon" class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+        <button id="mini-next" class="p-2 text-white active:scale-90 transition" aria-label="Fast Forward">
+          <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg>
+        </button>
+      </div>
+    </div>
+    <!-- Subtle bottom progress line -->
+    <div class="w-full h-[2px] bg-white/10">
+      <div id="mini-progress" class="h-full bg-white/80 w-0 transition-all duration-200"></div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       iOS TRANSLUCENT TAB BAR
+       ========================================== -->
+  <nav class="fixed bottom-0 inset-x-0 z-20 bg-zinc-950/85 backdrop-blur-2xl border-t border-white/10 flex justify-around items-center pt-1.5" style="padding-bottom: calc(var(--safe-bottom) + 4px);">
+    <button data-tab="home" class="nav-btn flex flex-col items-center gap-0.5 text-[#fa243c] w-16">
+      <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3L4 9v12h5v-7h6v7h5V9l-8-6z"/></svg>
+      <span class="text-[10px] font-medium">Home</span>
+    </button>
+    <button data-tab="search" class="nav-btn flex flex-col items-center gap-0.5 text-zinc-500 w-16">
+      <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path stroke-linecap="round" d="M21 21l-4.35-4.35"/></svg>
+      <span class="text-[10px] font-medium">Search</span>
+    </button>
+    <button data-tab="library" class="nav-btn flex flex-col items-center gap-0.5 text-zinc-500 w-16">
+      <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-3 9h-2.5v3.5c0 1.38-1.12 2.5-2.5 2.5s-2.5-1.12-2.5-2.5 1.12-2.5 2.5-2.5c.36 0 .69.08 1 .21V6h4v5z"/></svg>
+      <span class="text-[10px] font-medium">Library</span>
+    </button>
+    <button data-tab="local" class="nav-btn flex flex-col items-center gap-0.5 text-zinc-500 w-16">
+      <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>
+      <span class="text-[10px] font-medium">Local</span>
+    </button>
+  </nav>
+
+  <!-- ==========================================
+       APPLE MUSIC FULL-SCREEN NOW PLAYING SHEET
+       ========================================== -->
+  <div id="player-sheet" class="fixed inset-0 z-40 bg-zinc-950 flex flex-col justify-between px-7 overflow-hidden" style="padding-top: calc(var(--safe-top) + 6px); padding-bottom: calc(var(--safe-bottom) + 12px);">
+    
+    <!-- Animated Fluid Mesh Background -->
+    <div class="fixed inset-0 pointer-events-none z-0 overflow-hidden bg-zinc-950">
+      <div class="mesh-blob-1 absolute -top-24 -left-24 w-[130vw] h-[130vw] rounded-full blur-3xl"></div>
+      <div class="mesh-blob-2 absolute -bottom-24 -right-24 w-[130vw] h-[130vw] rounded-full blur-3xl"></div>
+      <div class="absolute inset-0 bg-black/45 backdrop-blur-2xl"></div>
+    </div>
+
+    <!-- Top Grabber Pill (Tap or Swipe Down to Close) -->
+    <div id="sheet-drag-handle" class="relative z-10 flex flex-col items-center pt-1 pb-2 cursor-pointer">
+      <div class="w-9 h-1.5 rounded-full bg-white/35"></div>
+    </div>
+
+    <!-- COMPACT TOP BAR (Shown ONLY when Lyrics or Queue is open, just like Apple Music) -->
+    <div id="sheet-compact-header" class="hidden relative z-10 flex items-center justify-between gap-3 py-2">
+      <div class="flex items-center gap-3 min-w-0 flex-1">
+        <img id="compact-cover" src="" alt="" class="w-12 h-12 rounded-xl object-cover shadow-lg bg-zinc-900 flex-shrink-0" />
+        <div class="min-w-0 flex-1">
+          <h3 id="compact-title" class="text-[16px] font-bold truncate">Song Title</h3>
+          <p id="compact-artist" class="text-[14px] text-white/65 truncate">Artist Name</p>
+        </div>
+      </div>
+      <button id="compact-like" class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white/80 active:scale-90 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
+      </button>
+    </div>
+
+    <!-- CENTER STAGE: 1) ARTWORK  |  2) SYNCED LYRICS  |  3) PLAYING NEXT QUEUE -->
+    <div class="relative z-10 flex-1 flex flex-col justify-center overflow-hidden my-2">
+      
+      <!-- 1. ARTWORK VIEW -->
+      <div id="stage-art" class="flex flex-col items-center justify-center h-full">
+        <div id="sheet-art-box" class="paused w-full max-w-[325px] aspect-square rounded-[20px] overflow-hidden bg-zinc-900 border border-white/10">
+          <img id="sheet-cover" src="" alt="" class="w-full h-full object-cover" />
+        </div>
+      </div>
+
+      <!-- 2. SYNCED LYRICS VIEW -->
+      <div id="stage-lyrics" class="hidden h-full overflow-y-auto no-scrollbar py-8 space-y-6 text-left">
+        <p class="text-white/50 text-lg font-bold text-center mt-20">Loading lyrics...</p>
+      </div>
+
+      <!-- 3. PLAYING NEXT QUEUE VIEW -->
+      <div id="stage-queue" class="hidden h-full flex flex-col overflow-hidden pt-2">
+        <div class="flex items-center justify-between pb-3">
+          <span class="text-sm font-bold text-white">Playing Next</span>
+          <div class="flex gap-2">
+            <button id="btn-shuffle" class="px-3.5 py-1.5 rounded-lg bg-white/10 text-white/70 text-xs font-semibold flex items-center gap-1.5 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+              Shuffle
+            </button>
+            <button id="btn-repeat" class="px-3.5 py-1.5 rounded-lg bg-white/10 text-white/70 text-xs font-semibold flex items-center gap-1.5 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+              <span id="repeat-label">Repeat</span>
+            </button>
+          </div>
+        </div>
+        <div id="sheet-queue-list" class="flex-1 overflow-y-auto no-scrollbar divide-y divide-white/10"></div>
+      </div>
+
+    </div>
+
+    <!-- BOTTOM CONTROLS (Title/Star, Scrubber, Transport, Volume, Mode Switcher) -->
+    <div class="relative z-10 space-y-4">
+
+      <!-- Standard Title + Favorite Star (Hidden in Lyrics/Queue mode since compact header shows it) -->
+      <div id="sheet-standard-meta" class="flex items-center justify-between gap-3">
+        <div class="min-w-0 flex-1">
+          <h2 id="sheet-title" class="text-[21px] font-bold tracking-tight truncate">Song Title</h2>
+          <p id="sheet-artist" class="text-[17px] text-white/65 truncate">Artist Name</p>
+        </div>
+        <button id="sheet-like" class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white/80 active:scale-90 transition" aria-label="Favorite">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
+        </button>
+      </div>
+
+      <!-- Scrubber with Elapsed & -Remaining Time -->
+      <div class="space-y-1">
+        <input id="seek-slider" type="range" min="0" max="100" value="0" class="am-slider w-full" />
+        <div class="flex justify-between text-[11px] font-semibold text-white/50 tabular-nums">
+          <span id="time-current">0:00</span>
+          <span id="time-remaining">-0:00</span>
+        </div>
+      </div>
+
+      <!-- Main Apple Music Transport Buttons -->
+      <div class="flex items-center justify-around py-1">
+        <button id="btn-prev" class="p-3 rounded-full text-white active:bg-white/15 active:scale-90 transition" aria-label="Rewind">
+          <svg class="w-9 h-9" fill="currentColor" viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z"/></svg>
+        </button>
+        <button id="btn-play-pause" class="p-3 rounded-full text-white active:bg-white/15 active:scale-90 transition" aria-label="Play or Pause">
+          <svg id="sheet-play-icon" class="w-12 h-12" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+        <button id="btn-next" class="p-3 rounded-full text-white active:bg-white/15 active:scale-90 transition" aria-label="Fast Forward">
+          <svg class="w-9 h-9" fill="currentColor" viewBox="0 0 24 24"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg>
+        </button>
+      </div>
+
+      <!-- Volume Slider -->
+      <div class="flex items-center gap-3 px-1">
+        <svg class="w-4 h-4 text-white/50 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M7 9v6h4l5 5V4l-5 5H7z"/></svg>
+        <input id="volume-slider" type="range" min="0" max="1" step="0.02" value="1" class="am-slider flex-1" />
+        <svg class="w-4 h-4 text-white/50 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+      </div>
+
+      <!-- Bottom Apple Music Mode Bar: Lyrics | Audio Quality Pill | Playing Next Queue -->
+      <div class="flex items-center justify-between px-4 pt-1">
+        <!-- Lyrics Bubble Icon -->
+        <button id="btn-mode-lyrics" class="p-2.5 rounded-xl text-white/60 hover:text-white active:scale-90 transition" aria-label="Synced Lyrics">
+          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM8 14H6v-2h2v2zm0-3H6V9h2v2zm0-3H6V6h2v2zm7 6h-5v-2h5v2zm3-3h-8V9h8v2zm0-3h-8V6h8v2z"/></svg>
+        </button>
+
+        <!-- Apple Music Style Audio Quality Badge -->
+        <div id="audio-badge" class="px-2.5 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-white/70 uppercase">
+          AAC • Ad-Free
+        </div>
+
+        <!-- Playing Next Queue Icon -->
+        <button id="btn-mode-queue" class="p-2.5 rounded-xl text-white/60 hover:text-white active:scale-90 transition" aria-label="Playing Next">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-5">
+    <div class="w-full max-w-sm rounded-2xl bg-zinc-900 border border-white/10 p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold">ByteMusic Settings</h3>
+        <button id="btn-close-settings" class="text-[#fa243c] font-semibold text-sm">Done</button>
+      </div>
+      <div class="space-y-1.5">
+        <label class="text-xs text-zinc-400">Custom Cloudflare Worker URL (Optional)</label>
+        <input id="worker-url-input" type="url" placeholder="https://bytemusic-api.yourname.workers.dev"
+          class="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-white/30" />
+        <p class="text-[11px] text-zinc-500">Leave blank to use automatic public streaming nodes.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-900/95 backdrop-blur-xl border border-white/15 text-xs font-semibold text-white shadow-xl opacity-0 pointer-events-none transition-opacity duration-300"></div>
+
+  <script>
+    // ==========================================
+    // 1. STATE & CONFIG
+    // ==========================================
+    const PIPED_INSTANCES = [
+      'https://pipedapi.kavin.rocks',
+      'https://api.piped.private.coffee',
+      'https://pipedapi.adminforge.de',
+      'https://pipedapi.drgns.space'
+    ];
+
+    const FALLBACK_COVER = 'https://cdn-icons-png.flaticon.com/512/3844/3844724.png';
+
+    const state = {
+      queue: [],
+      currentIndex: -1,
+      isPlaying: false,
+      shuffle: false,
+      repeat: false, // false | 'all' | 'one'
+      sheetMode: 'art', // 'art' | 'lyrics' | 'queue'
+      lyrics: [],
+      activeLyricIdx: -1,
+      liked: JSON.parse(localStorage.getItem('bytemusic_liked') || '[]'),
+      recent: JSON.parse(localStorage.getItem('bytemusic_recent') || '[]'),
+      localTracks: [],
+      workerUrl: localStorage.getItem('bytemusic_worker_url') || ''
+    };
+
+    const audio = document.getElementById('audio-player');
+
+    // ==========================================
+    // 2. HELPERS & API
+    // ==========================================
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('opacity-0');
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => t.classList.add('opacity-0'), 2200);
+    }
+
+    function formatTime(sec) {
+      if (!sec || isNaN(sec) || sec < 0) return '0:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60).toString().padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    async function fetchPiped(path) {
+      if (state.workerUrl) {
+        try {
+          const cleanBase = state.workerUrl.replace(/\/$/, '');
+          const res = await fetch(`${cleanBase}?path=${encodeURIComponent(path)}`);
+          if (res.ok) return await res.json();
+        } catch (_) {}
+      }
+      for (const base of PIPED_INSTANCES) {
+        try {
+          const controller = new AbortController();
+          const id = setTimeout(() => controller.abort(), 6000);
+          const res = await fetch(`${base}${path}`, { signal: controller.signal });
+          clearTimeout(id);
+          if (res.ok) return await res.json();
+        } catch (_) {}
+      }
+      throw new Error('Music nodes busy. Please try again.');
+    }
+
+    async function searchMusic(query) {
+      const statusEl = document.getElementById('search-status');
+      const resultsEl = document.getElementById('search-results');
+      const browseEl = document.getElementById('browse-categories');
+      const cancelBtn = document.getElementById('btn-search-cancel');
+
+      if (!query.trim()) {
+        resultsEl.innerHTML = '';
+        statusEl.classList.add('hidden');
+        browseEl.classList.remove('hidden');
+        cancelBtn.classList.add('hidden');
+        return;
+      }
+
+      browseEl.classList.add('hidden');
+      cancelBtn.classList.remove('hidden');
+      statusEl.textContent = `Searching "${query}"...`;
+      statusEl.classList.remove('hidden');
+
+      try {
+        const data = await fetchPiped(`/search?q=${encodeURIComponent(query)}&filter=music_songs`);
+        const items = (data.items || []).filter(i => i.url && i.title).map(item => ({
+          id: item.url.replace('/watch?v=', ''),
+          title: item.title,
+          artist: (item.uploaderName || 'Unknown Artist').replace(' - Topic', ''),
+          cover: item.thumbnail,
+          duration: item.duration || 0,
+          isLocal: false
+        }));
+        statusEl.classList.add('hidden');
+        renderTrackRows(resultsEl, items);
+      } catch (err) {
+        statusEl.textContent = err.message;
+      }
+    }
+
+    async function resolveAudioStream(videoId) {
+      const data = await fetchPiped(`/streams/${videoId}`);
+      const streams = data.audioStreams || [];
+      if (!streams.length) throw new Error('No audio stream found');
+
+      const m4a = streams
+        .filter(s => s.mimeType && s.mimeType.includes('mp4'))
+        .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+
+      if (m4a.length) return m4a[0].url;
+      streams.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+      return streams[0].url;
+    }
+
+    // ==========================================
+    // 3. FLUID MESH COLOR EXTRACTION
+    // ==========================================
+    function updateMeshColors(imgUrl) {
+      if (!imgUrl) return;
+      const img = new Image();
+      img.crossOrigin = 'Anonymous';
+      img.src = imgUrl;
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = 24;
+          canvas.height = 24;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, 24, 24);
+          const data = ctx.getImageData(0, 0, 24, 24).data;
+
+          // Sample top-left & bottom-right quadrants for 2 distinct colors
+          let r1 = 0, g1 = 0, b1 = 0, c1 = 0;
+          let r2 = 0, g2 = 0, b2 = 0, c2 = 0;
+
+          for (let i = 0; i < data.length; i += 16) {
+            const max = Math.max(data[i], data[i+1], data[i+2]);
+            const min = Math.min(data[i], data[i+1], data[i+2]);
+            if (max > 35 && min < 225) {
+              if (i < data.length / 2) {
+                r1 += data[i]; g1 += data[i+1]; b1 += data[i+2]; c1++;
+              } else {
+                r2 += data[i]; g2 += data[i+1]; b2 += data[i+2]; c2++;
+              }
+            }
+          }
+          if (c1 > 0) {
+            document.documentElement.style.setProperty('--c1', `${Math.round(r1/c1)}, ${Math.round(g1/c1)}, ${Math.round(b1/c1)}`);
+          }
+          if (c2 > 0) {
+            document.documentElement.style.setProperty('--c2', `${Math.round(r2/c2)}, ${Math.round(g2/c2)}, ${Math.round(b2/c2)}`);
+          }
+        } catch (_) {
+          document.documentElement.style.setProperty('--c1', '250, 36, 60');
+          document.documentElement.style.setProperty('--c2', '88, 28, 135');
+        }
+      };
+    }
+
+    // ==========================================
+    // 4. APPLE MUSIC SYNCED LYRICS (LRCLIB)
+    // ==========================================
+    function parseLRC(lrcText) {
+      const lines = lrcText.split('\n');
+      const result = [];
+      const regex = /\[(\d{2}):(\d{2})\.(\d{2,3})\](.*)/;
+      for (const line of lines) {
+        const match = line.match(regex);
+        if (match) {
+          const min = parseInt(match[1], 10);
+          const sec = parseInt(match[2], 10);
+          const ms = parseInt(match[3].padEnd(3, '0'), 10);
+          const text = match[4].trim();
+          result.push({ time: min * 60 + sec + ms / 1000, text: text || '•••' });
+        }
+      }
+      return result;
+    }
+
+    async function loadLyrics(track) {
+      const container = document.getElementById('stage-lyrics');
+      state.lyrics = [];
+      state.activeLyricIdx = -1;
+      container.innerHTML = '<p class="text-white/50 text-lg font-bold text-center mt-24">Loading lyrics...</p>';
+
+      try {
+        const cleanTitle = track.title.replace(/\(.*?\)|\[.*?\]/g, '').trim();
+        const url = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(track.artist)}`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('Not found');
+        const data = await res.json();
+
+        if (data.syncedLyrics) {
+          state.lyrics = parseLRC(data.syncedLyrics);
+          renderLyrics();
+        } else if (data.plainLyrics) {
+          container.innerHTML = `<div class="space-y-5 text-white/85 text-2xl font-bold leading-snug whitespace-pre-line pb-24">${data.plainLyrics}</div>`;
+        } else {
+          throw new Error('No lyrics');
+        }
+      } catch (_) {
+        container.innerHTML = '<p class="text-white/45 text-lg font-bold text-center mt-24">Lyrics not available for this song.</p>';
+      }
+    }
+
+    function renderLyrics() {
+      const container = document.getElementById('stage-lyrics');
+      container.innerHTML = state.lyrics.map((line, idx) => `
+        <p data-idx="${idx}" data-time="${line.time}"
+           class="lyric-line text-[26px] sm:text-3xl font-bold cursor-pointer leading-tight tracking-tight">
+          ${line.text}
+        </p>
+      `).join('') + '<div class="h-36"></div>';
+
+      container.querySelectorAll('.lyric-line').forEach(el => {
+        el.addEventListener('click', () => {
+          audio.currentTime = parseFloat(el.dataset.time);
+          if (audio.paused) audio.play();
+        });
+      });
+    }
+
+    function syncLyricsHighlight(currentTime) {
+      if (!state.lyrics.length) return;
+      let idx = -1;
+      for (let i = 0; i < state.lyrics.length; i++) {
+        if (currentTime >= state.lyrics[i].time) idx = i;
+        else break;
+      }
+      if (idx !== -1 && idx !== state.activeLyricIdx) {
+        state.activeLyricIdx = idx;
+        const container = document.getElementById('stage-lyrics');
+        const lines = container.querySelectorAll('.lyric-line');
+        lines.forEach((el, i) => el.classList.toggle('active', i === idx));
+        if (state.sheetMode === 'lyrics' && lines[idx]) {
+          lines[idx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+    }
+
+    // ==========================================
+    // 5. PLAYBACK & MEDIA SESSION ENGINE
+    // ==========================================
+    async function playTrackFromList(list, index) {
+      state.queue = [...list];
+      state.currentIndex = index;
+      await startCurrentTrack();
+    }
+
+    async function startCurrentTrack() {
+      const track = state.queue[state.currentIndex];
+      if (!track) return;
+
+      updatePlayerUI(track);
+      renderSheetQueue();
+      saveToRecent(track);
+      loadLyrics(track);
+
+      document.getElementById('audio-badge').textContent = track.isLocal ? 'LOSSLESS • LOCAL' : 'AAC • AD-FREE';
+
+      try {
+        const src = track.isLocal ? track.localUrl : await resolveAudioStream(track.id);
+        audio.src = src;
+        await audio.play();
+        state.isPlaying = true;
+        updatePlayStateUI();
+        setupMediaSession(track);
+      } catch (err) {
+        showToast(err.message || 'Playback error');
+        state.isPlaying = false;
+        updatePlayStateUI();
+      }
+    }
+
+    function setupMediaSession(track) {
+      if (!('mediaSession' in navigator)) return;
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.title,
+        artist: track.artist,
+        album: 'ByteMusic',
+        artwork: track.cover ? [{ src: track.cover, sizes: '512x512', type: 'image/jpeg' }] : []
+      });
+      navigator.mediaSession.setActionHandler('play', () => audio.play());
+      navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+      navigator.mediaSession.setActionHandler('previoustrack', playPrev);
+      navigator.mediaSession.setActionHandler('nexttrack', playNext);
+      navigator.mediaSession.setActionHandler('seekto', (d) => {
+        if (d.seekTime != null) audio.currentTime = d.seekTime;
+      });
+    }
+
+    function togglePlay() {
+      if (!audio.src) return;
+      if (audio.paused) audio.play();
+      else audio.pause();
+    }
+
+    function playNext() {
+      if (!state.queue.length) return;
+      if (state.repeat === 'one') {
+        audio.currentTime = 0;
+        audio.play();
+        return;
+      }
+      if (state.shuffle) {
+        state.currentIndex = Math.floor(Math.random() * state.queue.length);
+      } else {
+        state.currentIndex = (state.currentIndex + 1) % state.queue.length;
+      }
+      startCurrentTrack();
+    }
+
+    function playPrev() {
+      if (audio.currentTime > 3) {
+        audio.currentTime = 0;
+        return;
+      }
+      if (!state.queue.length) return;
+      state.currentIndex = (state.currentIndex - 1 + state.queue.length) % state.queue.length;
+      startCurrentTrack();
+    }
+
+    audio.addEventListener('play', () => { state.isPlaying = true; updatePlayStateUI(); });
+    audio.addEventListener('pause', () => { state.isPlaying = false; updatePlayStateUI(); });
+    audio.addEventListener('ended', playNext);
+    audio.addEventListener('timeupdate', () => {
+      const pct = audio.duration ? (audio.currentTime / audio.duration) * 100 : 0;
+      document.getElementById('mini-progress').style.width = `${pct}%`;
+      document.getElementById('seek-slider').value = pct;
+      document.getElementById('time-current').textContent = formatTime(audio.currentTime);
+      const rem = audio.duration ? audio.duration - audio.currentTime : 0;
+      document.getElementById('time-remaining').textContent = `-${formatTime(rem)}`;
+      syncLyricsHighlight(audio.currentTime);
+    });
+
+    // ==========================================
+    // 6. UI RENDERING & APPLE MUSIC STATE
+    // ==========================================
+    function updatePlayerUI(track) {
+      const cover = track.cover || FALLBACK_COVER;
+      document.getElementById('mini-player').classList.remove('hidden');
+      document.getElementById('mini-cover').src = cover;
+      document.getElementById('mini-title').textContent = track.title;
+      document.getElementById('mini-artist').textContent = track.artist;
+
+      document.getElementById('sheet-cover').src = cover;
+      document.getElementById('sheet-title').textContent = track.title;
+      document.getElementById('sheet-artist').textContent = track.artist;
+
+      document.getElementById('compact-cover').src = cover;
+      document.getElementById('compact-title').textContent = track.title;
+      document.getElementById('compact-artist').textContent = track.artist;
+
+      updateMeshColors(cover);
+      updateFavoriteButtons(track);
+    }
+
+    function updatePlayStateUI() {
+      const pauseSvg = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>';
+      const playSvg = '<path d="M8 5v14l11-7z"/>';
+      document.getElementById('mini-play-icon').innerHTML = state.isPlaying ? pauseSvg : playSvg;
+      document.getElementById('sheet-play-icon').innerHTML = state.isPlaying ? pauseSvg : playSvg;
+
+      const artBox = document.getElementById('sheet-art-box');
+      artBox.classList.toggle('playing', state.isPlaying);
+      artBox.classList.toggle('paused', !state.isPlaying);
+    }
+
+    function setSheetMode(mode) {
+      // Toggle off back to 'art' if tapping active mode
+      state.sheetMode = state.sheetMode === mode ? 'art' : mode;
+
+      const isArt = state.sheetMode === 'art';
+      document.getElementById('stage-art').classList.toggle('hidden', !isArt);
+      document.getElementById('stage-lyrics').classList.toggle('hidden', state.sheetMode !== 'lyrics');
+      document.getElementById('stage-queue').classList.toggle('hidden', state.sheetMode !== 'queue');
+
+      // Compact top header appears when Lyrics or Queue is open (Apple Music behavior)
+      document.getElementById('sheet-compact-header').classList.toggle('hidden', isArt);
+      document.getElementById('sheet-standard-meta').classList.toggle('hidden', !isArt);
+
+      // Highlight active bottom icon
+      const lBtn = document.getElementById('btn-mode-lyrics');
+      const qBtn = document.getElementById('btn-mode-queue');
+      lBtn.className = `p-2.5 rounded-xl transition ${state.sheetMode === 'lyrics' ? 'bg-white text-black' : 'text-white/60 hover:text-white'}`;
+      qBtn.className = `p-2.5 rounded-xl transition ${state.sheetMode === 'queue' ? 'bg-white text-black' : 'text-white/60 hover:text-white'}`;
+    }
+
+    function isLiked(track) {
+      return state.liked.some(t => t.id === track.id);
+    }
+
+    function toggleFavoriteCurrent() {
+      const track = state.queue[state.currentIndex];
+      if (!track || track.isLocal) {
+        if (track?.isLocal) showToast('Local files stay in Local Audio');
+        return;
+      }
+      if (isLiked(track)) {
+        state.liked = state.liked.filter(t => t.id !== track.id);
+        showToast('Removed from Favorites');
+      } else {
+        state.liked.unshift(track);
+        showToast('Added to Favorites');
+      }
+      localStorage.setItem('bytemusic_liked', JSON.stringify(state.liked));
+      updateFavoriteButtons(track);
+      renderLibrary();
+    }
+
+    function updateFavoriteButtons(track) {
+      const fav = track && isLiked(track);
+      [document.getElementById('sheet-like'), document.getElementById('compact-like')].forEach(btn => {
+        const svg = btn.querySelector('svg');
+        svg.setAttribute('fill', fav ? '#fa243c' : 'none');
+        svg.setAttribute('stroke', fav ? '#fa243c' : 'currentColor');
+      });
+    }
+
+    function saveToRecent(track) {
+      if (track.isLocal) return;
+      state.recent = [track, ...state.recent.filter(t => t.id !== track.id)].slice(0, 12);
+      localStorage.setItem('bytemusic_recent', JSON.stringify(state.recent));
+      renderHomeRecent();
+    }
+
+    // Apple Music Clean Track List Row
+    function renderTrackRows(container, tracks, activeIdx = -1) {
+      if (!tracks.length) {
+        container.innerHTML = '<p class="text-xs text-zinc-500 text-center py-8">No songs found.</p>';
+        return;
+      }
+      container.innerHTML = tracks.map((t, idx) => `
+        <div data-idx="${idx}" class="track-row flex items-center gap-3 py-2.5 active:bg-white/5 transition cursor-pointer">
+          <img src="${t.cover || FALLBACK_COVER}" alt="" class="w-12 h-12 rounded-[8px] object-cover bg-zinc-900 flex-shrink-0" loading="lazy" />
+          <div class="min-w-0 flex-1">
+            <p class="text-[15px] font-medium ${idx === activeIdx ? 'text-[#fa243c]' : 'text-white'} truncate">${t.title}</p>
+            <p class="text-[13px] text-zinc-400 truncate">${t.artist}</p>
+          </div>
+          <span class="text-xs text-zinc-500 tabular-nums">${t.duration ? formatTime(t.duration) : ''}</span>
+        </div>
+      `).join('');
+
+      container.querySelectorAll('.track-row').forEach(row => {
+        row.addEventListener('click', () => playTrackFromList(tracks, parseInt(row.dataset.idx, 10)));
+      });
+    }
+
+    // Apple Music 2-Column Square Album Grid
+    function renderSquareGrid(container, tracks) {
+      if (!tracks.length) {
+        container.innerHTML = '<p class="col-span-2 text-xs text-zinc-500 text-center py-8">Favorite or play songs to fill your library.</p>';
+        return;
+      }
+      container.innerHTML = tracks.map((t, idx) => `
+        <div data-idx="${idx}" class="grid-card space-y-1.5 cursor-pointer active:opacity-75 transition">
+          <div class="aspect-square w-full rounded-xl overflow-hidden bg-zinc-900 border border-white/10 shadow-md">
+            <img src="${t.cover || FALLBACK_COVER}" alt="" class="w-full h-full object-cover" loading="lazy" />
+          </div>
+          <div>
+            <p class="text-[13px] font-medium text-white truncate leading-tight">${t.title}</p>
+            <p class="text-[12px] text-zinc-400 truncate leading-tight mt-0.5">${t.artist}</p>
+          </div>
+        </div>
+      `).join('');
+
+      container.querySelectorAll('.grid-card').forEach(card => {
+        card.addEventListener('click', () => playTrackFromList(tracks, parseInt(card.dataset.idx, 10)));
+      });
+    }
+
+    function renderHomeRecent() {
+      const sec = document.getElementById('home-recent-section');
+      const grid = document.getElementById('home-recent-grid');
+      if (!state.recent.length) {
+        sec.classList.add('hidden');
+        return;
+      }
+      sec.classList.remove('hidden');
+      renderSquareGrid(grid, state.recent.slice(0, 6));
+    }
+
+    function renderLibrary() {
+      document.getElementById('liked-count').textContent = state.liked.length;
+      document.getElementById('btn-play-all-liked').classList.toggle('hidden', state.liked.length === 0);
+      renderSquareGrid(document.getElementById('library-grid'), state.liked);
+    }
+
+    function renderSheetQueue() {
+      renderTrackRows(document.getElementById('sheet-queue-list'), state.queue, state.currentIndex);
+    }
+
+    // ==========================================
+    // 7. NAVIGATION, GESTURES & EVENTS
+    // ==========================================
+    function switchTab(tab) {
+      document.querySelectorAll('.nav-btn').forEach(b => {
+        const active = b.dataset.tab === tab;
+        b.classList.toggle('text-[#fa243c]', active);
+        b.classList.toggle('text-zinc-500', !active);
+      });
+      ['home', 'search', 'library', 'local'].forEach(v => {
+        document.getElementById(`view-${v}`).classList.toggle('hidden', v !== tab);
+      });
+      if (tab === 'library') renderLibrary();
+    }
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    // Quick mixes & browse category cards jump straight into Search
+    document.querySelectorAll('.quick-mix, .cat-card').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const q = btn.dataset.q;
+        switchTab('search');
+        document.getElementById('search-input').value = q;
+        searchMusic(q);
+      });
+    });
+
+    // Search input & cancel
+    let searchTimer;
+    document.getElementById('search-input').addEventListener('input', (e) => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => searchMusic(e.target.value), 420);
+    });
+    document.getElementById('btn-search-cancel').addEventListener('click', () => {
+      const inp = document.getElementById('search-input');
+      inp.value = '';
+      searchMusic('');
+    });
+
+    // Library shortcuts
+    document.getElementById('lib-row-liked').addEventListener('click', () => {
+      if (state.liked.length) playTrackFromList(state.liked, 0);
+      else showToast('Tap the star on any song to favorite it');
+    });
+    document.getElementById('btn-play-all-liked').addEventListener('click', () => {
+      if (state.liked.length) playTrackFromList(state.liked, 0);
+    });
+    document.getElementById('lib-row-local').addEventListener('click', () => switchTab('local'));
+
+    // Local audio picker
+    document.getElementById('local-file-input').addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      state.localTracks = files.map((file, i) => ({
+        id: `local-${Date.now()}-${i}`,
+        title: file.name.replace(/\.[^/.]+$/, ''),
+        artist: 'Local Device File',
+        cover: FALLBACK_COVER,
+        duration: 0,
+        isLocal: true,
+        localUrl: URL.createObjectURL(file)
+      }));
+      renderTrackRows(document.getElementById('local-list'), state.localTracks);
+      showToast(`Loaded ${files.length} audio file(s)`);
+    });
+
+    // Open / Close Fullscreen Now Playing Sheet + Touch Swipe Down
+    const sheet = document.getElementById('player-sheet');
+    document.getElementById('mini-tap-area').addEventListener('click', () => sheet.classList.add('open'));
+    document.getElementById('sheet-drag-handle').addEventListener('click', () => sheet.classList.remove('open'));
+
+    let startY = 0, currentY = 0;
+    const dragZone = document.getElementById('sheet-drag-handle');
+    dragZone.addEventListener('touchstart', (e) => {
+      startY = e.touches[0].clientY;
+      sheet.classList.add('dragging');
+    }, { passive: true });
+    dragZone.addEventListener('touchmove', (e) => {
+      currentY = Math.max(0, e.touches[0].clientY - startY);
+      sheet.style.transform = `translateY(${currentY}px)`;
+    }, { passive: true });
+    dragZone.addEventListener('touchend', () => {
+      sheet.classList.remove('dragging');
+      sheet.style.transform = '';
+      if (currentY > 90) sheet.classList.remove('open');
+      currentY = 0;
+    });
+
+    // Transport & Controls
+    document.getElementById('mini-play-pause').addEventListener('click', togglePlay);
+    document.getElementById('btn-play-pause').addEventListener('click', togglePlay);
+    document.getElementById('mini-next').addEventListener('click', playNext);
+    document.getElementById('btn-next').addEventListener('click', playNext);
+    document.getElementById('btn-prev').addEventListener('click', playPrev);
+    document.getElementById('sheet-like').addEventListener('click', toggleFavoriteCurrent);
+    document.getElementById('compact-like').addEventListener('click', toggleFavoriteCurrent);
+
+    document.getElementById('seek-slider').addEventListener('input', (e) => {
+      if (audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration;
+    });
+    document.getElementById('volume-slider').addEventListener('input', (e) => {
+      audio.volume = parseFloat(e.target.value);
+    });
+
+    // Lyrics & Queue Mode Switchers
+    document.getElementById('btn-mode-lyrics').addEventListener('click', () => setSheetMode('lyrics'));
+    document.getElementById('btn-mode-queue').addEventListener('click', () => setSheetMode('queue'));
+
+    // Shuffle & Repeat inside Queue
+    document.getElementById('btn-shuffle').addEventListener('click', (e) => {
+      state.shuffle = !state.shuffle;
+      e.currentTarget.className = `px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${state.shuffle ? 'bg-white text-black' : 'bg-white/10 text-white/70'}`;
+    });
+    document.getElementById('btn-repeat').addEventListener('click', (e) => {
+      state.repeat = state.repeat === false ? 'all' : state.repeat === 'all' ? 'one' : false;
+      document.getElementById('repeat-label').textContent = state.repeat === 'one' ? 'Repeat 1' : 'Repeat';
+      e.currentTarget.className = `px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${state.repeat ? 'bg-white text-black' : 'bg-white/10 text-white/70'}`;
+    });
+
+    // Clear recent & Settings
+    document.getElementById('btn-clear-recent').addEventListener('click', () => {
+      state.recent = [];
+      localStorage.removeItem('bytemusic_recent');
+      renderHomeRecent();
+    });
+    document.getElementById('btn-settings').addEventListener('click', () => {
+      document.getElementById('worker-url-input').value = state.workerUrl;
+      document.getElementById('settings-modal').classList.remove('hidden');
+    });
+    document.getElementById('btn-close-settings').addEventListener('click', () => {
+      state.workerUrl = document.getElementById('worker-url-input').value.trim();
+      localStorage.setItem('bytemusic_worker_url', state.workerUrl);
+      document.getElementById('settings-modal').classList.add('hidden');
+      showToast('Settings saved');
+    });
+
+    // Init
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+    renderHomeRecent();
+    renderLibrary();
+  </script>
+</body>
+</html>
