@@ -9,13 +9,14 @@
   <meta name="apple-mobile-web-app-title" content="ByteMusic" />
   <title>ByteMusic</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="style.css?v=7" />
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="h-[100dvh] w-screen flex flex-col relative bg-black text-white">
 
-  <!-- Primary Native Audio & Secondary YouTube Fallback Host -->
+  <!-- Primary Native Audio, PiP Canvas Video Host & YouTube Fallback Host -->
   <audio id="audio-player" preload="auto" playsinline></audio>
+  <video id="pip-video" class="fixed -left-10 -top-10 w-1 h-1 opacity-0 pointer-events-none" muted playsinline></video>
   <div class="fixed -left-10 -top-10 w-1 h-1 opacity-0 pointer-events-none overflow-hidden">
     <div id="yt-player-host"></div>
   </div>
@@ -32,39 +33,16 @@
         </button>
       </div>
 
-      <!-- Top Picks -->
+      <!-- Dynamic Top Picks for You (Live Trending + HD Covers) -->
       <div class="space-y-3">
-        <h2 class="text-xl font-bold tracking-tight">Top Picks for You</h2>
-        <div class="flex gap-3.5 overflow-x-auto no-scrollbar -mx-5 px-5">
-          <button data-q="Sabrina Carpenter" class="quick-mix flex-shrink-0 w-64 rounded-2xl overflow-hidden bg-gradient-to-br from-[#fa243c] via-rose-600 to-amber-600 p-4 text-left flex flex-col justify-between h-72 shadow-lg active:scale-[0.98] transition">
-            <div>
-              <span class="text-[10px] font-bold uppercase tracking-widest text-white/80">Made for You</span>
-              <h3 class="text-2xl font-extrabold leading-tight mt-1">Today’s Pop Hits</h3>
-            </div>
-            <div class="bg-black/25 backdrop-blur-md rounded-xl p-3">
-              <p class="text-xs font-medium text-white/95">320kbps AAC streams with zero ads and synced lyrics.</p>
-            </div>
-          </button>
-
-          <button data-q="The Weeknd" class="quick-mix flex-shrink-0 w-64 rounded-2xl overflow-hidden bg-gradient-to-br from-indigo-600 via-purple-700 to-slate-900 p-4 text-left flex flex-col justify-between h-72 shadow-lg active:scale-[0.98] transition">
-            <div>
-              <span class="text-[10px] font-bold uppercase tracking-widest text-white/80">ByteMusic Chill</span>
-              <h3 class="text-2xl font-extrabold leading-tight mt-1">After Hours R&B</h3>
-            </div>
-            <div class="bg-black/25 backdrop-blur-md rounded-xl p-3">
-              <p class="text-xs font-medium text-white/95">Smooth vocals, atmospheric synth, and late-night vibes.</p>
-            </div>
-          </button>
-
-          <button data-q="Insomniacks" class="quick-mix flex-shrink-0 w-64 rounded-2xl overflow-hidden bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-900 p-4 text-left flex flex-col justify-between h-72 shadow-lg active:scale-[0.98] transition">
-            <div>
-              <span class="text-[10px] font-bold uppercase tracking-widest text-white/80">Local Spotlight</span>
-              <h3 class="text-2xl font-extrabold leading-tight mt-1">Malay Favorites</h3>
-            </div>
-            <div class="bg-black/25 backdrop-blur-md rounded-xl p-3">
-              <p class="text-xs font-medium text-white/95">Malaysian pop-rock & regional hits powered by hybrid fallback.</p>
-            </div>
-          </button>
+        <div class="flex items-center justify-between">
+          <h2 class="text-xl font-bold tracking-tight">Top Picks for You</h2>
+          <span class="text-[11px] font-semibold text-[#fa243c] uppercase tracking-wider">Live Charts</span>
+        </div>
+        <div id="home-picks-list" class="flex gap-3.5 overflow-x-auto no-scrollbar -mx-5 px-5">
+          <!-- Skeleton placeholders replaced automatically by live trending covers -->
+          <div class="flex-shrink-0 w-64 h-72 rounded-2xl bg-zinc-900 animate-pulse border border-white/10"></div>
+          <div class="flex-shrink-0 w-64 h-72 rounded-2xl bg-zinc-900 animate-pulse border border-white/10"></div>
         </div>
       </div>
 
@@ -99,14 +77,14 @@
       <div id="browse-categories" class="space-y-3">
         <h2 class="text-lg font-bold tracking-tight">Browse Categories</h2>
         <div class="grid grid-cols-2 gap-3">
-          <button data-q="Billie Eilish" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-pink-500 to-rose-600 p-3 text-left flex items-end active:scale-95 transition">
-            <span class="font-bold text-sm leading-tight">Pop</span>
+          <button data-q="Sabrina Carpenter" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-pink-500 to-rose-600 p-3 text-left flex items-end active:scale-95 transition">
+            <span class="font-bold text-sm leading-tight">Pop Hits</span>
           </button>
-          <button data-q="Lofi Girl" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-violet-600 to-indigo-700 p-3 text-left flex items-end active:scale-95 transition">
-            <span class="font-bold text-sm leading-tight">Lo-Fi & Chill</span>
+          <button data-q="Insomniacks" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-emerald-500 to-teal-700 p-3 text-left flex items-end active:scale-95 transition">
+            <span class="font-bold text-sm leading-tight">Malay Favorites</span>
           </button>
           <button data-q="SZA" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-amber-500 to-orange-600 p-3 text-left flex items-end active:scale-95 transition">
-            <span class="font-bold text-sm leading-tight">R&B</span>
+            <span class="font-bold text-sm leading-tight">R&B & Chill</span>
           </button>
           <button data-q="NewJeans" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-fuchsia-500 to-purple-700 p-3 text-left flex items-end active:scale-95 transition">
             <span class="font-bold text-sm leading-tight">K-Pop</span>
@@ -114,8 +92,8 @@
           <button data-q="YOASOBI" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-sky-500 to-blue-700 p-3 text-left flex items-end active:scale-95 transition">
             <span class="font-bold text-sm leading-tight">J-Pop & Anime</span>
           </button>
-          <button data-q="Coldplay" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-teal-500 to-emerald-700 p-3 text-left flex items-end active:scale-95 transition">
-            <span class="font-bold text-sm leading-tight">Alternative</span>
+          <button data-q="The Weeknd" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-indigo-600 to-slate-800 p-3 text-left flex items-end active:scale-95 transition">
+            <span class="font-bold text-sm leading-tight">Late Night Vibes</span>
           </button>
         </div>
       </div>
@@ -188,8 +166,8 @@
 
   </main>
 
-  <!-- FLOATING GLASS MINI-PLAYER -->
-  <div id="mini-player" class="hidden fixed left-2.5 right-2.5 z-20 rounded-[14px] bg-zinc-800/80 backdrop-blur-2xl border border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.65)] overflow-hidden" style="bottom: calc(var(--safe-bottom) + 56px);">
+  <!-- FLOATING GLASS MINI-PLAYER (Swipe Left/Right = Skip, Swipe Up/Tap = Expand) -->
+  <div id="mini-player" class="hidden fixed left-2.5 right-2.5 z-20 rounded-[14px] bg-zinc-800/85 backdrop-blur-2xl border border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.65)] overflow-hidden transition-transform duration-200" style="bottom: calc(var(--safe-bottom) + 56px);">
     <div class="flex items-center justify-between px-2.5 py-2 gap-2.5">
       <div id="mini-tap-area" class="flex items-center gap-3 flex-1 min-w-0 cursor-pointer">
         <img id="mini-cover" src="" alt="" class="w-10 h-10 rounded-[8px] object-cover bg-zinc-900 shadow flex-shrink-0" />
@@ -271,9 +249,23 @@
         </div>
       </div>
 
-      <!-- 2. SYNCED LYRICS VIEW -->
-      <div id="stage-lyrics" class="hidden h-full overflow-y-auto no-scrollbar py-8 space-y-6 text-left">
-        <p class="text-white/50 text-lg font-bold text-center mt-20">Loading lyrics...</p>
+      <!-- 2. SYNCED LYRICS VIEW + LIVE TIMING OFFSET BAR -->
+      <div id="stage-lyrics" class="hidden h-full flex flex-col overflow-hidden">
+        <div class="flex items-center justify-between py-1.5 px-1">
+          <div class="inline-flex items-center gap-1 bg-white/10 backdrop-blur-md rounded-full px-2 py-1 text-[11px] font-semibold">
+            <button id="btn-offset-minus" class="px-2 py-0.5 rounded-full hover:bg-white/15 active:scale-90 transition">-0.5s</button>
+            <button id="btn-offset-reset" class="px-1.5 text-white/80 tabular-nums" title="Tap to reset sync offset">0.0s</button>
+            <button id="btn-offset-plus" class="px-2 py-0.5 rounded-full hover:bg-white/15 active:scale-90 transition">+0.5s</button>
+          </div>
+          <button id="btn-lyrics-search" class="px-2.5 py-1 rounded-full bg-white/10 text-[11px] font-semibold text-white/85 flex items-center gap-1 active:scale-90 transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path stroke-linecap="round" d="M21 21l-4.35-4.35"/></svg>
+            Fix Sync / Match
+          </button>
+        </div>
+
+        <div id="lyrics-scroll-area" class="flex-1 overflow-y-auto no-scrollbar py-6 space-y-6 text-left">
+          <p class="text-white/50 text-lg font-bold text-center mt-20">Loading lyrics...</p>
+        </div>
       </div>
 
       <!-- 3. PLAYING NEXT QUEUE VIEW -->
@@ -338,10 +330,14 @@
         <svg class="w-4 h-4 text-white/50 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
       </div>
 
-      <!-- Mode Bar -->
-      <div class="flex items-center justify-between px-4 pt-1">
+      <!-- Mode Bar: Lyrics | PiP Floating Window | Audio Quality | Queue -->
+      <div class="flex items-center justify-between px-2 pt-1">
         <button id="btn-mode-lyrics" class="p-2.5 rounded-xl text-white/60 hover:text-white active:scale-90 transition" aria-label="Synced Lyrics">
           <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM8 14H6v-2h2v2zm0-3H6V9h2v2zm0-3H6V6h2v2zm7 6h-5v-2h5v2zm3-3h-8V9h8v2zm0-3h-8V6h8v2z"/></svg>
+        </button>
+
+        <button id="btn-pip" class="p-2.5 rounded-xl text-white/60 hover:text-white active:scale-90 transition" aria-label="Picture in Picture">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="11" y="11" width="9" height="7" rx="1" fill="currentColor"/></svg>
         </button>
 
         <div id="audio-badge" class="px-2.5 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-white/70 uppercase">
@@ -353,6 +349,19 @@
         </button>
       </div>
 
+    </div>
+  </div>
+
+  <!-- Manual Lyrics Version Picker Modal -->
+  <div id="lyrics-picker-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-5">
+    <div class="w-full max-w-sm rounded-2xl bg-zinc-900 border border-white/10 p-5 space-y-3.5 max-h-[75vh] flex flex-col">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold">Select Synced Lyrics</h3>
+        <button id="btn-close-lyrics-picker" class="text-[#fa243c] font-semibold text-sm">Close</button>
+      </div>
+      <input id="lyrics-picker-input" type="search" placeholder="Search song title or artist..."
+        class="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none" />
+      <div id="lyrics-picker-results" class="flex-1 overflow-y-auto no-scrollbar divide-y divide-white/10 text-xs"></div>
     </div>
   </div>
 
@@ -369,7 +378,7 @@
           <option value="hybrid">Hybrid (320kbps AAC + YouTube Fallback)</option>
           <option value="youtube">YouTube Official Player Only</option>
         </select>
-        <p class="text-[11px] text-zinc-500">Hybrid gives 320kbps ad-free AAC with lock-screen controls, and falls back to YouTube for rare songs.</p>
+        <p class="text-[11px] text-zinc-500">Hybrid gives 320kbps ad-free AAC with background lock-screen controls, and falls back to YouTube for rare songs.</p>
       </div>
     </div>
   </div>
@@ -377,9 +386,9 @@
   <!-- Toast -->
   <div id="toast" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-900/95 backdrop-blur-xl border border-white/15 text-xs font-semibold text-white shadow-xl opacity-0 pointer-events-none transition-opacity duration-300"></div>
 
-  <!-- Modular Scripts (Order matters: api -> app -> YouTube IFrame API) -->
-  <script src="api.js?v=6"></script>
-<script src="app.js?v=6"></script>
+  <!-- Modular Scripts -->
+  <script src="api.js?v=7"></script>
+  <script src="app.js?v=7"></script>
   <script src="https://www.youtube.com/iframe_api"></script>
 </body>
 </html>
