@@ -54,7 +54,7 @@
   });
 
   // ==========================================
-  // 2. ON-DEMAND YOUTUBE PLAYER (Never loaded during native AAC playback)
+  // 2. ON-DEMAND YOUTUBE PLAYER
   // ==========================================
   function loadYoutubeSdk() {
     return new Promise((resolve) => {
@@ -152,6 +152,8 @@
         const pick = picks[parseInt(btn.dataset.pickIdx, 10)];
         if (!pick) return;
         activateIosPlaybackSession();
+        // Synchronously bless <audio> inside the tap event before awaiting search
+        if (audio.paused) audio.load();
         showToast(`Playing ${pick.title}...`);
         const results = await searchTracks(pick.query, state.enginePref);
         if (results.length) {
@@ -211,6 +213,8 @@
   // ==========================================
   async function playTrackFromList(list, index) {
     activateIosPlaybackSession();
+    // Synchronously bless <audio> element inside user tap gesture for iOS WebKit
+    if (audio.paused) audio.load();
     state.queue = [...list];
     state.currentIndex = index;
     await startCurrentTrack();
@@ -227,6 +231,20 @@
     renderSheetQueue();
     updateOffsetLabel(track);
     loadTrackLyrics(track);
+
+    // Auto-upgrade legacy YouTube entries saved in Recent/Favorites when Hybrid mode is active
+    if (!track.isLocal && track.source === 'youtube' && state.enginePref === 'hybrid') {
+      const upgraded = await searchTracks(`${track.title} ${track.artist}`, 'hybrid');
+      const aacMatch = upgraded.find(t => t.source === 'saavn' && t.streamUrl);
+      if (aacMatch) {
+        track.id = aacMatch.id;
+        track.source = 'saavn';
+        track.streamUrl = aacMatch.streamUrl;
+        if (!track.isHdUpgraded && aacMatch.cover) track.cover = aacMatch.cover;
+        state.liked = state.liked.map(t => (t.title === track.title && t.artist === track.artist) ? { ...track } : t);
+        localStorage.setItem('bytemusic_liked', JSON.stringify(state.liked));
+      }
+    }
 
     if (!track.isLocal && !track.isHdUpgraded) {
       fetchHdArtwork(track.title, track.artist, track.cover).then((hdUrl) => {
@@ -807,7 +825,7 @@
 
   function saveToRecent(track) {
     if (track.isLocal) return;
-    state.recent = [track, ...state.recent.filter(t => t.id !== track.id)].slice(0, 12);
+    state.recent = [track, ...state.recent.filter(t => !(t.title === track.title && t.artist === track.artist))].slice(0, 12);
     localStorage.setItem('bytemusic_recent', JSON.stringify(state.recent));
     renderHomeRecent();
   }
@@ -1050,6 +1068,8 @@
     showToast('Engine settings saved');
   });
   document.getElementById('btn-force-update').addEventListener('click', async () => {
+    localStorage.setItem('bytemusic_engine', 'hybrid');
+    localStorage.removeItem('bytemusic_top_picks');
     if ('caches' in window) {
       const keys = await caches.keys();
       await Promise.all(keys.map(k => caches.delete(k)));
@@ -1062,7 +1082,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js?v=10').catch(() => {});
+    navigator.serviceWorker.register('/sw.js?v=12').catch(() => {});
   }
   initTopPicks();
   renderHomeRecent();
