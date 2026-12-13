@@ -20,7 +20,6 @@ window.ByteAPI = (() => {
     return txt.value;
   }
 
-  // Upgrade raw Saavn or YouTube URLs immediately
   function upgradeRawCover(url) {
     if (!url) return FALLBACK_COVER;
     if (url.includes('saavncdn.com') || url.includes('jiosaavn.com')) {
@@ -33,7 +32,6 @@ window.ByteAPI = (() => {
     return url;
   }
 
-  // Verify an image URL loads and is genuinely high-resolution (>= 400px wide)
   function verifyHdImage(url) {
     return new Promise((resolve) => {
       if (!url) return resolve(null);
@@ -51,7 +49,6 @@ window.ByteAPI = (() => {
     });
   }
 
-  // Clean YouTube noise ("Official Video", "VEVO", duplicate artist names)
   function buildCleanQuery(title, artist) {
     let cleanTitle = (title || '')
       .replace(/\(.*?\)|\[.*?\]|【.*?】/g, '')
@@ -65,7 +62,6 @@ window.ByteAPI = (() => {
       .replace(/\s*-\s*Topic$/i, '')
       .trim();
 
-    // If YouTube title is "Artist - Song Title", avoid duplicating artist name
     if (cleanTitle.includes(' - ')) {
       const parts = cleanTitle.split(' - ').map(s => s.trim()).filter(Boolean);
       if (parts.length >= 2) {
@@ -77,36 +73,39 @@ window.ByteAPI = (() => {
     return { cleanTitle, cleanArtist };
   }
 
-  // CORS-free JSONP lookup on Deezer for crisp 1000x1000 square cover_xl
-  function fetchDeezerHdCover(query) {
+  function jsonpRequest(url, timeoutMs = 4500) {
     return new Promise((resolve) => {
-      const cbName = `dz_cb_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+      const cbName = `bm_jsonp_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
       const script = document.createElement('script');
       const cleanup = () => {
         delete window[cbName];
         if (script.parentNode) script.parentNode.removeChild(script);
       };
-      const timer = setTimeout(() => { cleanup(); resolve(null); }, 4000);
+      const timer = setTimeout(() => { cleanup(); resolve(null); }, timeoutMs);
 
       window[cbName] = (res) => {
         clearTimeout(timer);
         cleanup();
-        const hit = (res?.data || []).find(item => item?.album?.cover_xl);
-        resolve(hit ? hit.album.cover_xl : null);
+        resolve(res);
       };
 
       script.onerror = () => { clearTimeout(timer); cleanup(); resolve(null); };
-      script.src = `https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=3&output=jsonp&callback=${cbName}`;
+      const sep = url.includes('?') ? '&' : '?';
+      script.src = `${url}${sep}output=jsonp&callback=${cbName}`;
       document.body.appendChild(script);
     });
   }
 
-  // Multi-source 1200x1200 / 1000x1000 HD Cover Resolver
+  async function fetchDeezerHdCover(query) {
+    const res = await jsonpRequest(`https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=3`, 4000);
+    const hit = (res?.data || []).find(item => item?.album?.cover_xl);
+    return hit ? hit.album.cover_xl : null;
+  }
+
   async function fetchHdArtwork(title, artist, currentCover) {
     const { cleanTitle, cleanArtist } = buildCleanQuery(title, artist);
     const fullTerm = `${cleanTitle} ${cleanArtist}`.trim();
 
-    // 1. iTunes Search API -> 1200x1200 square HD artwork
     for (const term of [fullTerm, cleanTitle]) {
       if (!term) continue;
       try {
@@ -123,14 +122,12 @@ window.ByteAPI = (() => {
       } catch (_) {}
     }
 
-    // 2. Deezer Catalog -> 1000x1000 square cover_xl
     const dzUrl = await fetchDeezerHdCover(fullTerm || cleanTitle);
     if (dzUrl) {
       const validDz = await verifyHdImage(dzUrl);
       if (validDz) return validDz;
     }
 
-    // 3. Direct YouTube 1280x720 maxresdefault if video ID is present
     const ytMatch = (currentCover || '').match(/\/vi\/([a-zA-Z0-9_-]{11})\//);
     if (ytMatch) {
       const maxRes = `https://i.ytimg.com/vi/${ytMatch[1]}/maxresdefault.jpg`;
@@ -139,6 +136,52 @@ window.ByteAPI = (() => {
     }
 
     return upgradeRawCover(currentCover);
+  }
+
+  // Live Trending Top Picks (Syncs dynamically with real-time global & regional hits)
+  async function fetchTrendingTopPicks() {
+    const picks = [];
+
+    // 1. Live Global Top Charts via Deezer Chart JSONP (1000x1000 HD covers)
+    const chart = await jsonpRequest('https://api.deezer.com/chart/0/tracks?limit=8', 4500);
+    const chartTracks = chart?.data || [];
+    chartTracks.slice(0, 4).forEach((item, idx) => {
+      if (item?.title && item?.artist?.name) {
+        picks.push({
+          tag: idx === 0 ? '#1 TRENDING NOW' : `TOP CHART #${idx + 1}`,
+          title: item.title,
+          artist: item.artist.name,
+          cover: item.album?.cover_xl || item.album?.cover_big || FALLBACK_COVER,
+          query: `${item.title} ${item.artist.name}`
+        });
+      }
+    });
+
+    // 2. Curated Regional / Niche Moods with Fresh iTunes HD Covers
+    const niches = [
+      { tag: 'MALAY VIRAL', term: 'Insomniacks Sempurna' },
+      { tag: 'K-POP SPOTLIGHT', term: 'aespa Whiplash' }
+    ];
+    for (const n of niches) {
+      try {
+        const res = await fetchJsonTimeout(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(n.term)}&media=music&entity=song&limit=1`,
+          3500
+        );
+        const hit = res?.results?.[0];
+        if (hit) {
+          picks.push({
+            tag: n.tag,
+            title: hit.trackName,
+            artist: hit.artistName,
+            cover: hit.artworkUrl100.replace(/\d+x\d+bb/, '1000x1000bb'),
+            query: `${hit.trackName} ${hit.artistName}`
+          });
+        }
+      } catch (_) {}
+    }
+
+    return picks;
   }
 
   async function fetchJsonTimeout(url, ms = 5000) {
@@ -236,29 +279,69 @@ window.ByteAPI = (() => {
         const sec = parseInt(match[2], 10);
         const ms = parseInt(match[3].padEnd(3, '0'), 10);
         const text = match[4].trim();
-        result.push({ time: min * 60 + sec + ms / 1000, text: text || '•••' });
+        result.push({ time: min * 60 + sec + ms / 1000, text, isInterlude: !text });
       }
     }
     return result;
   }
 
-  async function fetchLyrics(title, artist) {
+  // 2-Stage Synced Lyrics Lookup (Exact Match -> Duration-Scored Fuzzy Search)
+  async function fetchLyrics(title, artist, durationSec = 0) {
     const { cleanTitle, cleanArtist } = buildCleanQuery(title, artist);
-    const url = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(cleanArtist)}`;
-    const data = await fetchJsonTimeout(url, 5000);
-    if (data.syncedLyrics) {
-      return { type: 'synced', lines: parseLRC(data.syncedLyrics) };
+
+    // Stage 1: Exact Endpoint
+    try {
+      const durParam = durationSec > 0 ? `&duration=${Math.round(durationSec)}` : '';
+      const exactUrl = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(cleanArtist)}${durParam}`;
+      const exact = await fetchJsonTimeout(exactUrl, 4000);
+      if (exact?.syncedLyrics) {
+        return { type: 'synced', lines: parseLRC(exact.syncedLyrics), label: `${exact.trackName} — ${exact.artistName}` };
+      }
+    } catch (_) {}
+
+    // Stage 2: Fuzzy Search Scored by Duration Proximity
+    const searchUrl = `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanTitle} ${cleanArtist}`.trim())}`;
+    const candidates = await fetchJsonTimeout(searchUrl, 5000);
+    if (Array.isArray(candidates) && candidates.length) {
+      const syncedList = candidates.filter(c => c.syncedLyrics);
+      if (syncedList.length) {
+        syncedList.sort((a, b) => {
+          const diffA = durationSec > 0 && a.duration ? Math.abs(a.duration - durationSec) : 10;
+          const diffB = durationSec > 0 && b.duration ? Math.abs(b.duration - durationSec) : 10;
+          return diffA - diffB;
+        });
+        const best = syncedList[0];
+        return { type: 'synced', lines: parseLRC(best.syncedLyrics), label: `${best.trackName} — ${best.artistName}` };
+      }
+      const plainHit = candidates.find(c => c.plainLyrics);
+      if (plainHit) {
+        return { type: 'plain', text: plainHit.plainLyrics };
+      }
     }
-    if (data.plainLyrics) {
-      return { type: 'plain', text: data.plainLyrics };
-    }
+
     throw new Error('No lyrics');
+  }
+
+  async function searchLyricsCandidates(query) {
+    const list = await fetchJsonTimeout(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`, 5000);
+    return (Array.isArray(list) ? list : []).slice(0, 12).map(item => ({
+      id: item.id,
+      trackName: item.trackName,
+      artistName: item.artistName,
+      duration: item.duration || 0,
+      hasSynced: Boolean(item.syncedLyrics),
+      syncedLyrics: item.syncedLyrics || null,
+      plainLyrics: item.plainLyrics || null
+    }));
   }
 
   return {
     FALLBACK_COVER,
     fetchHdArtwork,
+    fetchTrendingTopPicks,
     searchTracks,
-    fetchLyrics
+    fetchLyrics,
+    searchLyricsCandidates,
+    parseLRC
   };
 })();
