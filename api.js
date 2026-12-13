@@ -65,7 +65,7 @@ window.ByteAPI = (() => {
     return toHttps(url).replace(/\/\d+x\d+bb\./, '/1200x1200bb.');
   }
 
-  async function fetchWithTimeout(url, options = {}, ms = 7000) {
+  async function fetchWithTimeout(url, options = {}, ms = 6000) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ms);
     try {
@@ -221,8 +221,18 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 4. YOUTUBE M4A RESOLVER (Client Residential IP + Edge Proxy Race)
+  // 4. YOUTUBE M4A RESOLVER (Verified Proxy Streams Only — Never Unverified googlevideo)
   // ==========================================
+  async function probePlayableAudioUrl(url, ms = 3200) {
+    const res = await fetchWithTimeout(url, { headers: { Range: 'bytes=0-1' } }, ms);
+    if (!res.ok && res.status !== 206) throw new Error(`HTTP ${res.status}`);
+    const ctype = (res.headers.get('Content-Type') || '').toLowerCase();
+    if (ctype.includes('text/html') || ctype.includes('application/json')) {
+      throw new Error('Not audio');
+    }
+    return url;
+  }
+
   async function fetchClientCobaltM4a(host, videoId) {
     const res = await fetchWithTimeout(
       `${host}/`,
@@ -238,51 +248,50 @@ window.ByteAPI = (() => {
           audioFormat: 'm4a'
         })
       },
-      3800
+      3500
     );
     if (!res.ok) throw new Error('Cobalt HTTP error');
     const data = await res.json();
-    if (!data?.url) throw new Error('No Cobalt URL');
-    return toHttps(data.url);
+    const streamUrl = toHttps(data?.url || '');
+    if (!streamUrl || streamUrl.includes('googlevideo.com')) {
+      throw new Error('No tunnel Cobalt URL');
+    }
+    return probePlayableAudioUrl(streamUrl, 3000);
   }
 
   async function fetchClientPipedM4a(host, videoId) {
-    const res = await fetchWithTimeout(`${host}/streams/${videoId}`, {}, 3800);
+    const res = await fetchWithTimeout(`${host}/streams/${videoId}`, {}, 3500);
     if (!res.ok) throw new Error('Piped HTTP error');
     const data = await res.json();
     const m4a = (data.audioStreams || [])
-      .filter((s) => s.url && (s.mimeType?.includes('audio/mp4') || s.format === 'M4A'))
+      .filter(
+        (s) =>
+          s.url &&
+          !s.url.includes('googlevideo.com') &&
+          (s.mimeType?.includes('audio/mp4') || s.format === 'M4A')
+      )
       .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-    if (!m4a[0]?.url) throw new Error('No Piped M4A');
-    return toHttps(m4a[0].url);
+    if (!m4a[0]?.url) throw new Error('No Piped proxy M4A');
+    return probePlayableAudioUrl(toHttps(m4a[0].url), 3000);
   }
 
-  async function fetchClientInvidiousM4a(host, videoId) {
-    const res = await fetchWithTimeout(`${host}/api/v1/videos/${videoId}?fields=adaptiveFormats`, {}, 3800);
-    if (!res.ok) throw new Error('Invidious HTTP error');
-    const data = await res.json();
-    const m4a = (data.adaptiveFormats || [])
-      .filter((f) => f.url && (f.itag === 140 || f.type?.includes('audio/mp4')))
-      .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-    if (!m4a[0]?.url) throw new Error('No Invidious M4A');
-    const raw = m4a[0].url;
-    return toHttps(raw.startsWith('/') ? `${host}${raw}` : raw);
+  async function fetchClientInvidiousProxyM4a(host, videoId) {
+    const proxyUrl = `${host}/latest_version?id=${encodeURIComponent(videoId)}&itag=140&local=true`;
+    return probePlayableAudioUrl(proxyUrl, 3200);
   }
 
   async function checkEdgeStreamReady(videoId) {
     const proxyUrl = `/api/yt-stream?id=${encodeURIComponent(videoId)}`;
-    const res = await fetchWithTimeout(proxyUrl, { headers: { Range: 'bytes=0-1' } }, 4500);
-    if (!res.ok && res.status !== 206) throw new Error('Edge stream unavailable');
-    return proxyUrl;
+    return probePlayableAudioUrl(proxyUrl, 4000);
   }
 
-  // Races iPhone residential IP APIs against the Cloudflare edge proxy (~1-3s max)
+  // Races verified proxy endpoints (~1-4s max) — never returns unverified or IP-locked URLs
   async function resolveBestYoutubeAudioUrl(videoId) {
     const candidates = [
       checkEdgeStreamReady(videoId),
       ...COBALT_INSTANCES.map((h) => fetchClientCobaltM4a(h, videoId)),
       ...PIPED_INSTANCES.map((h) => fetchClientPipedM4a(h, videoId)),
-      ...INVIDIOUS_INSTANCES.map((h) => fetchClientInvidiousM4a(h, videoId))
+      ...INVIDIOUS_INSTANCES.map((h) => fetchClientInvidiousProxyM4a(h, videoId))
     ];
 
     try {
