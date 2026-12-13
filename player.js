@@ -9,6 +9,7 @@ window.BytePlayer = (() => {
     enginePref: localStorage.getItem('bytemusic_engine') || 'hybrid',
     ytApiKey: localStorage.getItem('bytemusic_yt_api_key') || '',
     activeEngine: 'audio',
+    ytVisualMode: localStorage.getItem('bytemusic_yt_visual') || 'art', // 'art' | 'video'
     playAttemptId: 0,
     ytPlayer: null,
     ytReady: false,
@@ -92,10 +93,33 @@ window.BytePlayer = (() => {
     });
   }
 
+  // Completely stops and hides the YouTube iframe so it never freezes over Official Music art
+  function teardownYoutubePlayer() {
+    stopYtProgressLoop();
+    state.ytPendingId = null;
+    if (state.ytPlayer) {
+      try { state.ytPlayer.stopVideo(); } catch (_) {}
+      try { state.ytPlayer.destroy(); } catch (_) {}
+      state.ytPlayer = null;
+      state.ytReady = false;
+    }
+    const artBox = document.getElementById('sheet-art-box');
+    const oldHost = document.getElementById('yt-player-host');
+    if (oldHost) oldHost.remove();
+
+    const freshHost = document.createElement('div');
+    freshHost.id = 'yt-player-host';
+    freshHost.className = 'hidden absolute inset-0 z-20 w-full h-full';
+    artBox.appendChild(freshHost);
+  }
+
   async function ensureYtPlayer() {
     if (state.ytReady && state.ytPlayer) return true;
     await loadYoutubeSdk();
     if (!window.YT?.Player) return false;
+
+    const hostEl = document.getElementById('yt-player-host');
+    if (hostEl) hostEl.classList.remove('hidden');
 
     return new Promise((resolve) => {
       if (state.ytPlayer) return resolve(state.ytReady);
@@ -114,6 +138,7 @@ window.BytePlayer = (() => {
         events: {
           onReady: () => {
             state.ytReady = true;
+            syncVisualStage();
             if (state.ytPendingId && state.activeEngine === 'youtube') {
               const vid = state.ytPendingId;
               state.ytPendingId = null;
@@ -263,12 +288,18 @@ window.BytePlayer = (() => {
 
     const attemptId = ++state.playAttemptId;
     activateIosPlaybackSession();
-    stopYtProgressLoop();
+
+    // Always tear down any active YouTube iframe before starting the next track
+    teardownYoutubePlayer();
+    state.activeEngine = 'audio';
+    syncStageVisibility();
+
     setupMediaSession(track);
     updatePlayerUI(track);
     ByteLyrics.loadForTrack(track, seekToSeconds);
     notifyUI();
 
+    // Upgrade cover art to 1200x1200 iTunes HD for both Official & YouTube tracks
     if (!track.isHdUpgraded) {
       fetchHdArtwork(track.title, track.artist, track.cover).then((hdUrl) => {
         if (!hdUrl || hdUrl === track.cover) return;
@@ -289,19 +320,10 @@ window.BytePlayer = (() => {
 
     const badgeEl = document.getElementById('audio-badge');
     try {
-      if (state.ytReady && state.ytPlayer?.stopVideo) {
-        try { state.ytPlayer.stopVideo(); } catch (_) {}
-      }
-      state.activeEngine = 'audio';
-      syncStageVisibility();
-
-      // 1. Direct 320kbps AAC track
       if (track.streamUrl) {
         badgeEl.textContent = '320KBPS AAC • LOCK-SCREEN';
         await playAudioUrlWithTimeout(track.streamUrl, 7000);
-      }
-      // 2. Artist/Album metadata track -> resolve 320kbps AAC stream
-      else if (track.source === 'itunes-meta') {
+      } else if (track.source === 'itunes-meta') {
         badgeEl.textContent = 'LOADING 320KBPS AAC...';
         const matches = await searchOfficialTracks(`${track.title} ${track.artist}`);
         if (attemptId !== state.playAttemptId) return;
@@ -309,9 +331,7 @@ window.BytePlayer = (() => {
         track.streamUrl = matches[0].streamUrl;
         badgeEl.textContent = '320KBPS AAC • LOCK-SCREEN';
         await playAudioUrlWithTimeout(track.streamUrl, 7000);
-      }
-      // 3. YouTube track -> smart-match studio AAC if available (unless live/cover), else YouTube player
-      else if (track.source === 'youtube') {
+      } else if (track.source === 'youtube') {
         const isLiveOrCover = /\b(live|cover|acoustic|concert|fancam|karaoke|remix|instrumental)\b/i.test(track.title);
         if (!isLiveOrCover && state.enginePref !== 'youtube') {
           badgeEl.textContent = 'MATCHING STUDIO AAC...';
@@ -384,15 +404,13 @@ window.BytePlayer = (() => {
     startCurrentTrack();
   }
 
-  // Queue Manipulation Helpers
   function playNextInQueue(track) {
     if (!track) return;
     if (!state.queue.length) {
       playTrackFromList([track], 0);
       return;
     }
-    const insertIdx = state.currentIndex + 1;
-    state.queue.splice(insertIdx, 0, { ...track });
+    state.queue.splice(state.currentIndex + 1, 0, { ...track });
     toast(`Playing "${track.title}" next`);
     notifyUI();
   }
@@ -415,6 +433,7 @@ window.BytePlayer = (() => {
       if (!state.queue.length) {
         state.currentIndex = -1;
         audio.pause();
+        teardownYoutubePlayer();
       } else {
         state.currentIndex = idx % state.queue.length;
         startCurrentTrack();
@@ -439,7 +458,6 @@ window.BytePlayer = (() => {
     notifyUI();
   }
 
-  // Favorites Helpers
   function isLiked(track) {
     return track && state.liked.some((t) => t.id === track.id);
   }
@@ -470,7 +488,6 @@ window.BytePlayer = (() => {
     notifyUI();
   }
 
-  // Media Session & Progress Sync
   function syncMediaSessionPosition() {
     if (!('mediaSession' in navigator) || state.activeEngine !== 'audio') return;
     const dur = audio.duration;
@@ -565,7 +582,6 @@ window.BytePlayer = (() => {
     });
   }
 
-  // Floating Picture-in-Picture
   function renderPipFrame() {
     if (!state.pipCanvas) return;
     const ctx = state.pipCanvas.getContext('2d');
@@ -654,7 +670,8 @@ window.BytePlayer = (() => {
 
   async function toggleFloatingPiP() {
     if (state.activeEngine === 'youtube') {
-      toast('Tap the YouTube video screen to enter YouTube PiP');
+      setYtVisualMode('video');
+      toast('Switch to Video mode and tap fullscreen for YouTube PiP');
       return;
     }
 
@@ -705,12 +722,23 @@ window.BytePlayer = (() => {
     if (pipVideo.webkitPresentationMode !== 'picture-in-picture') cleanupPip();
   });
 
-  // UI Sync Helpers
+  // ==========================================
+  // COVER IMAGE & VISUAL MODE (ART VS VIDEO)
+  // ==========================================
   function applyCoverImages(coverUrl) {
     const src = coverUrl || FALLBACK_COVER;
-    document.getElementById('mini-cover').src = src;
-    document.getElementById('sheet-cover').src = src;
-    document.getElementById('compact-cover').src = src;
+    const miniCover = document.getElementById('mini-cover');
+    const sheetCover = document.getElementById('sheet-cover');
+    const compactCover = document.getElementById('compact-cover');
+
+    [miniCover, sheetCover, compactCover].forEach((el) => {
+      if (!el) return;
+      el.onerror = () => {
+        el.onerror = null;
+        el.src = FALLBACK_COVER;
+      };
+      el.src = src;
+    });
 
     state.pipImgClean = false;
     const img = new Image();
@@ -737,42 +765,22 @@ window.BytePlayer = (() => {
       ctx.drawImage(img, 0, 0, 24, 24);
       const data = ctx.getImageData(0, 0, 24, 24).data;
 
-      let r1 = 0,
-        g1 = 0,
-        b1 = 0,
-        c1 = 0;
-      let r2 = 0,
-        g2 = 0,
-        b2 = 0,
-        c2 = 0;
+      let r1 = 0, g1 = 0, b1 = 0, c1 = 0;
+      let r2 = 0, g2 = 0, b2 = 0, c2 = 0;
 
       for (let i = 0; i < data.length; i += 16) {
         const max = Math.max(data[i], data[i + 1], data[i + 2]);
         const min = Math.min(data[i], data[i + 1], data[i + 2]);
         if (max > 35 && min < 225) {
           if (i < data.length / 2) {
-            r1 += data[i];
-            g1 += data[i + 1];
-            b1 += data[i + 2];
-            c1++;
+            r1 += data[i]; g1 += data[i + 1]; b1 += data[i + 2]; c1++;
           } else {
-            r2 += data[i];
-            g2 += data[i + 1];
-            b2 += data[i + 2];
-            c2++;
+            r2 += data[i]; g2 += data[i + 1]; b2 += data[i + 2]; c2++;
           }
         }
       }
-      if (c1 > 0)
-        document.documentElement.style.setProperty(
-          '--c1',
-          `${Math.round(r1 / c1)}, ${Math.round(g1 / c1)}, ${Math.round(b1 / c1)}`
-        );
-      if (c2 > 0)
-        document.documentElement.style.setProperty(
-          '--c2',
-          `${Math.round(r2 / c2)}, ${Math.round(g2 / c2)}, ${Math.round(b2 / c2)}`
-        );
+      if (c1 > 0) document.documentElement.style.setProperty('--c1', `${Math.round(r1 / c1)}, ${Math.round(g1 / c1)}, ${Math.round(b1 / c1)}`);
+      if (c2 > 0) document.documentElement.style.setProperty('--c2', `${Math.round(r2 / c2)}, ${Math.round(g2 / c2)}, ${Math.round(b2 / c2)}`);
     } catch (_) {
       document.documentElement.style.setProperty('--c1', '250, 36, 60');
       document.documentElement.style.setProperty('--c2', '88, 28, 135');
@@ -819,17 +827,61 @@ window.BytePlayer = (() => {
     });
   }
 
+  // Controls whether Album Art or YouTube Video is visually shown inside the square player box
+  function syncVisualStage() {
+    const toggleWrap = document.getElementById('yt-visual-toggle');
+    const btnArt = document.getElementById('btn-visual-art');
+    const btnVideo = document.getElementById('btn-visual-video');
+    const ytHost = document.getElementById('yt-player-host');
+    const sheetCover = document.getElementById('sheet-cover');
+
+    const isYt = state.activeEngine === 'youtube';
+    toggleWrap.classList.toggle('hidden', !isYt);
+
+    if (!isYt) {
+      sheetCover.classList.remove('hidden');
+      if (ytHost) ytHost.classList.add('hidden');
+      return;
+    }
+
+    const showVideo = state.ytVisualMode === 'video';
+    btnArt.className = !showVideo
+      ? 'px-3.5 py-1 rounded-full bg-white text-black transition'
+      : 'px-3.5 py-1 rounded-full text-white/75 transition';
+    btnVideo.className = showVideo
+      ? 'px-3.5 py-1 rounded-full bg-white text-black transition'
+      : 'px-3.5 py-1 rounded-full text-white/75 transition';
+
+    // Keep YouTube iframe alive in DOM so audio keeps playing even in Album Art mode
+    if (ytHost) {
+      ytHost.classList.remove('hidden');
+      ytHost.style.opacity = showVideo ? '1' : '0.01';
+      ytHost.style.pointerEvents = showVideo ? 'auto' : 'none';
+      ytHost.style.zIndex = showVideo ? '20' : '1';
+    }
+    sheetCover.style.zIndex = showVideo ? '1' : '15';
+    sheetCover.classList.remove('hidden');
+  }
+
+  function setYtVisualMode(mode) {
+    state.ytVisualMode = mode;
+    localStorage.setItem('bytemusic_yt_visual', mode);
+    syncVisualStage();
+  }
+
   function syncStageVisibility() {
     const stageArt = document.getElementById('stage-art');
     const isArt = state.sheetMode === 'art';
 
     if (isArt) {
-      stageArt.className = 'flex flex-col items-center justify-center h-full';
+      stageArt.className = 'flex flex-col items-center justify-center h-full gap-3';
     } else if (state.activeEngine === 'youtube') {
       stageArt.className = 'opacity-0 pointer-events-none absolute inset-0 -z-10 flex flex-col items-center justify-center';
     } else {
-      stageArt.className = 'hidden flex flex-col items-center justify-center h-full';
+      stageArt.className = 'hidden flex flex-col items-center justify-center h-full gap-3';
     }
+
+    syncVisualStage();
 
     document.getElementById('stage-lyrics').classList.toggle('hidden', state.sheetMode !== 'lyrics');
     document.getElementById('stage-queue').classList.toggle('hidden', state.sheetMode !== 'queue');
@@ -874,6 +926,7 @@ window.BytePlayer = (() => {
     toggleFavorite,
     clearRecent,
     setSheetMode,
+    setYtVisualMode,
     setVolume,
     toggleFloatingPiP
   };
