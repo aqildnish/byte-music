@@ -26,24 +26,10 @@ window.ByteAPI = (() => {
     'https://discoveryprovider2.audius.co'
   ];
 
-  const COBALT_INSTANCES = [
-    'https://cobalt-api.kwiatekmiki.com',
-    'https://cobalt-backend.canine.tools',
-    'https://api.cobalt.best'
-  ];
-
   const PIPED_INSTANCES = [
     'https://pipedapi.kavin.rocks',
     'https://api.piped.private.coffee',
-    'https://pipedapi.adminforge.de',
-    'https://pipedapi.leptons.xyz'
-  ];
-
-  const INVIDIOUS_INSTANCES = [
-    'https://inv.nadeko.net',
-    'https://invidious.nerdvpn.de',
-    'https://invidious.jing.rocks',
-    'https://iv.datura.network'
+    'https://pipedapi.adminforge.de'
   ];
 
   const YT_CACHE_KEY = 'bytemusic_yt_search_cache_v1';
@@ -65,7 +51,7 @@ window.ByteAPI = (() => {
     return toHttps(url).replace(/\/\d+x\d+bb\./, '/1200x1200bb.');
   }
 
-  async function fetchWithTimeout(url, options = {}, ms = 6000) {
+  async function fetchWithTimeout(url, options = {}, ms = 6500) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ms);
     try {
@@ -82,7 +68,7 @@ window.ByteAPI = (() => {
     try {
       const cleanTitle = title.replace(/\(.*?\)|\[.*?\]|\|.*/g, '').trim();
       const q = encodeURIComponent(`${cleanTitle} ${artist}`.trim());
-      const res = await fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&entity=song&limit=3`, {}, 6000);
+      const res = await fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&entity=song&limit=3`, {}, 5500);
       if (!res.ok) return fallbackUrl;
       const data = await res.json();
       const hit = data.results?.[0];
@@ -94,42 +80,182 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 2. LIVE TRENDING TOP PICKS (Malaysia + Global)
+  // 2. DIVERSE LIVE TOP PICKS (Malaysia, Global, K-Pop, Pop, Billboard, R&B)
   // ==========================================
   async function fetchTrendingTopPicks() {
-    const feeds = [
-      { url: 'https://itunes.apple.com/my/rss/topsongs/limit=8/json', tag: 'Malaysia Top' },
-      { url: 'https://itunes.apple.com/us/rss/topsongs/limit=8/json', tag: 'Global Hit' }
+    const chartFeeds = [
+      { url: 'https://itunes.apple.com/my/rss/topsongs/limit=5/json', tag: 'Malaysia Top' },
+      { url: 'https://itunes.apple.com/us/rss/topsongs/limit=5/json', tag: 'Billboard Hot 100' },
+      { url: 'https://itunes.apple.com/us/rss/topsongs/limit=5/genre=51/json', tag: 'Trending K-Pop' },
+      { url: 'https://itunes.apple.com/gb/rss/topsongs/limit=5/genre=14/json', tag: 'Global Pop' },
+      { url: 'https://itunes.apple.com/us/rss/topsongs/limit=4/genre=15/json', tag: 'R&B / Soul' },
+      { url: 'https://itunes.apple.com/jp/rss/topsongs/limit=4/genre=27/json', tag: 'J-Pop Hit' }
     ];
 
-    for (const feed of feeds) {
-      try {
-        const res = await fetchWithTimeout(feed.url, {}, 7000);
-        if (!res.ok) continue;
+    const settled = await Promise.allSettled(
+      chartFeeds.map(async (feed) => {
+        const res = await fetchWithTimeout(feed.url, {}, 6500);
+        if (!res.ok) return [];
         const data = await res.json();
         const entries = data?.feed?.entry || [];
-        if (entries.length) {
-          return entries.slice(0, 8).map((entry) => {
-            const title = entry['im:name']?.label || 'Top Hit';
-            const artist = entry['im:artist']?.label || 'Artist';
-            const imgs = entry['im:image'] || [];
-            const rawImg = imgs[imgs.length - 1]?.label || '';
-            return {
-              title,
-              artist,
-              tag: feed.tag,
-              cover: upgradeItunesArt(rawImg),
-              query: `${title} ${artist}`
-            };
-          });
-        }
-      } catch (_) {}
+        return entries.map((entry) => {
+          const title = entry['im:name']?.label || 'Top Hit';
+          const artist = entry['im:artist']?.label || 'Artist';
+          const imgs = entry['im:image'] || [];
+          const rawImg = imgs[imgs.length - 1]?.label || '';
+          return {
+            title,
+            artist,
+            tag: feed.tag,
+            cover: upgradeItunesArt(rawImg),
+            query: `${title} ${artist}`
+          };
+        });
+      })
+    );
+
+    const buckets = settled
+      .filter((r) => r.status === 'fulfilled' && r.value.length)
+      .map((r) => r.value);
+
+    // Interleave across genres so Top Picks rotates diverse niches cleanly
+    const mixed = [];
+    const seen = new Set();
+    for (let round = 0; round < 3; round++) {
+      for (const bucket of buckets) {
+        const item = bucket[round];
+        if (!item) continue;
+        const key = `${item.title.toLowerCase()}-${item.artist.toLowerCase()}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        mixed.push(item);
+      }
     }
-    return [];
+
+    return mixed.slice(0, 12);
   }
 
   // ==========================================
-  // 3. OFFICIAL MUSIC ENGINE (320KBPS AAC)
+  // 3. LIVE BROWSE CATEGORY COVERS
+  // ==========================================
+  async function fetchBrowseCategoryCovers() {
+    const categoryFeeds = [
+      'https://itunes.apple.com/us/rss/topsongs/limit=1/json',
+      'https://itunes.apple.com/my/rss/topsongs/limit=1/json',
+      'https://itunes.apple.com/us/rss/topsongs/limit=1/genre=51/json',
+      'https://itunes.apple.com/us/rss/topsongs/limit=1/genre=14/json',
+      'https://itunes.apple.com/us/rss/topsongs/limit=1/genre=15/json',
+      'https://itunes.apple.com/gb/rss/topsongs/limit=1/genre=2/json'
+    ];
+
+    const results = await Promise.allSettled(
+      categoryFeeds.map(async (url) => {
+        const res = await fetchWithTimeout(url, {}, 5500);
+        if (!res.ok) return '';
+        const data = await res.json();
+        const entry = data?.feed?.entry?.[0];
+        const imgs = entry?.['im:image'] || [];
+        return upgradeItunesArt(imgs[imgs.length - 1]?.label || '');
+      })
+    );
+
+    return results.map((r) => (r.status === 'fulfilled' ? r.value : ''));
+  }
+
+  // ==========================================
+  // 4. ARTIST PROFILE & ALBUM DISCOGRAPHY LOOKUP
+  // ==========================================
+  async function fetchArtistProfile(artistName) {
+    const primaryArtist = artistName
+      .split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]
+      .replace(/- Topic/i, '')
+      .trim();
+
+    const q = encodeURIComponent(primaryArtist);
+    const [artistRes, songsRes, albumsRes] = await Promise.allSettled([
+      fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&entity=musicArtist&limit=3`, {}, 6000),
+      fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&entity=song&limit=20`, {}, 6000),
+      fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&entity=album&limit=16`, {}, 6000)
+    ]);
+
+    let artistInfo = { name: primaryArtist, genre: 'Artist', artistId: null };
+    if (artistRes.status === 'fulfilled' && artistRes.value.ok) {
+      const aData = await artistRes.value.json();
+      const exact =
+        (aData.results || []).find((a) => a.artistName?.toLowerCase() === primaryArtist.toLowerCase()) ||
+        aData.results?.[0];
+      if (exact) {
+        artistInfo = {
+          name: exact.artistName || primaryArtist,
+          genre: exact.primaryGenreName || 'Artist',
+          artistId: exact.artistId || null
+        };
+      }
+    }
+
+    let topSongs = [];
+    if (songsRes.status === 'fulfilled' && songsRes.value.ok) {
+      const sData = await songsRes.value.json();
+      topSongs = (sData.results || [])
+        .filter((s) => s.trackName)
+        .slice(0, 10)
+        .map((s) => ({
+          id: `itunes-song-${s.trackId}`,
+          source: 'itunes-meta',
+          title: s.trackName,
+          artist: s.artistName || artistInfo.name,
+          cover: upgradeItunesArt(s.artworkUrl100),
+          duration: Math.round((s.trackTimeMillis || 0) / 1000)
+        }));
+    }
+
+    let albums = [];
+    if (albumsRes.status === 'fulfilled' && albumsRes.value.ok) {
+      const alData = await albumsRes.value.json();
+      albums = (alData.results || [])
+        .filter((al) => al.collectionName)
+        .map((al) => ({
+          collectionId: al.collectionId,
+          title: al.collectionName,
+          artist: al.artistName || artistInfo.name,
+          cover: upgradeItunesArt(al.artworkUrl100),
+          trackCount: al.trackCount || 1,
+          releaseYear: al.releaseDate ? al.releaseDate.slice(0, 4) : '',
+          type: (al.trackCount || 1) <= 3 || / - Single$/i.test(al.collectionName) ? 'Single' : 'Album'
+        }));
+    }
+
+    const heroCover = topSongs[0]?.cover || albums[0]?.cover || FALLBACK_COVER;
+    return {
+      ...artistInfo,
+      heroCover,
+      topSongs,
+      albums
+    };
+  }
+
+  async function fetchAlbumTracks(collectionId) {
+    const res = await fetchWithTimeout(
+      `https://itunes.apple.com/lookup?id=${encodeURIComponent(collectionId)}&entity=song`,
+      {},
+      6500
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data.results || [])
+      .filter((r) => r.wrapperType === 'track' && r.trackName)
+      .map((s) => ({
+        id: `itunes-song-${s.trackId}`,
+        source: 'itunes-meta',
+        title: s.trackName,
+        artist: s.artistName || 'Artist',
+        cover: upgradeItunesArt(s.artworkUrl100),
+        duration: Math.round((s.trackTimeMillis || 0) / 1000)
+      }));
+  }
+
+  // ==========================================
+  // 5. OFFICIAL MUSIC ENGINE (320KBPS AAC)
   // ==========================================
   function pickSaavnStream(downloadUrls) {
     if (!Array.isArray(downloadUrls) || !downloadUrls.length) return '';
@@ -152,7 +278,7 @@ window.ByteAPI = (() => {
   async function searchSaavn(query) {
     for (const base of SAAVN_ENDPOINTS) {
       try {
-        const res = await fetchWithTimeout(`${base}?query=${encodeURIComponent(query)}&page=0&limit=12`, {}, 8000);
+        const res = await fetchWithTimeout(`${base}?query=${encodeURIComponent(query)}&page=0&limit=12`, {}, 7500);
         if (!res.ok) continue;
 
         const json = await res.json();
@@ -189,7 +315,7 @@ window.ByteAPI = (() => {
         const res = await fetchWithTimeout(
           `${host}/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=ByteMusic`,
           {},
-          8000
+          7500
         );
         if (!res.ok) continue;
 
@@ -221,88 +347,7 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 4. YOUTUBE M4A RESOLVER (Verified Proxy Streams Only — Never Unverified googlevideo)
-  // ==========================================
-  async function probePlayableAudioUrl(url, ms = 3200) {
-    const res = await fetchWithTimeout(url, { headers: { Range: 'bytes=0-1' } }, ms);
-    if (!res.ok && res.status !== 206) throw new Error(`HTTP ${res.status}`);
-    const ctype = (res.headers.get('Content-Type') || '').toLowerCase();
-    if (ctype.includes('text/html') || ctype.includes('application/json')) {
-      throw new Error('Not audio');
-    }
-    return url;
-  }
-
-  async function fetchClientCobaltM4a(host, videoId) {
-    const res = await fetchWithTimeout(
-      `${host}/`,
-      {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          url: `https://www.youtube.com/watch?v=${videoId}`,
-          downloadMode: 'audio',
-          audioFormat: 'm4a'
-        })
-      },
-      3500
-    );
-    if (!res.ok) throw new Error('Cobalt HTTP error');
-    const data = await res.json();
-    const streamUrl = toHttps(data?.url || '');
-    if (!streamUrl || streamUrl.includes('googlevideo.com')) {
-      throw new Error('No tunnel Cobalt URL');
-    }
-    return probePlayableAudioUrl(streamUrl, 3000);
-  }
-
-  async function fetchClientPipedM4a(host, videoId) {
-    const res = await fetchWithTimeout(`${host}/streams/${videoId}`, {}, 3500);
-    if (!res.ok) throw new Error('Piped HTTP error');
-    const data = await res.json();
-    const m4a = (data.audioStreams || [])
-      .filter(
-        (s) =>
-          s.url &&
-          !s.url.includes('googlevideo.com') &&
-          (s.mimeType?.includes('audio/mp4') || s.format === 'M4A')
-      )
-      .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-    if (!m4a[0]?.url) throw new Error('No Piped proxy M4A');
-    return probePlayableAudioUrl(toHttps(m4a[0].url), 3000);
-  }
-
-  async function fetchClientInvidiousProxyM4a(host, videoId) {
-    const proxyUrl = `${host}/latest_version?id=${encodeURIComponent(videoId)}&itag=140&local=true`;
-    return probePlayableAudioUrl(proxyUrl, 3200);
-  }
-
-  async function checkEdgeStreamReady(videoId) {
-    const proxyUrl = `/api/yt-stream?id=${encodeURIComponent(videoId)}`;
-    return probePlayableAudioUrl(proxyUrl, 4000);
-  }
-
-  // Races verified proxy endpoints (~1-4s max) — never returns unverified or IP-locked URLs
-  async function resolveBestYoutubeAudioUrl(videoId) {
-    const candidates = [
-      checkEdgeStreamReady(videoId),
-      ...COBALT_INSTANCES.map((h) => fetchClientCobaltM4a(h, videoId)),
-      ...PIPED_INSTANCES.map((h) => fetchClientPipedM4a(h, videoId)),
-      ...INVIDIOUS_INSTANCES.map((h) => fetchClientInvidiousProxyM4a(h, videoId))
-    ];
-
-    try {
-      return await Promise.any(candidates);
-    } catch (_) {
-      return '';
-    }
-  }
-
-  // ==========================================
-  // 5. YOUTUBE SEARCH ENGINE
+  // 6. YOUTUBE SEARCH ENGINE
   // ==========================================
   function getCachedYtSearch(qKey) {
     try {
@@ -337,7 +382,7 @@ window.ByteAPI = (() => {
 
     try {
       const keyParam = customApiKey ? `&key=${encodeURIComponent(customApiKey)}` : '';
-      const res = await fetchWithTimeout(`/api/yt-search?q=${encodeURIComponent(query)}${keyParam}`, {}, 8000);
+      const res = await fetchWithTimeout(`/api/yt-search?q=${encodeURIComponent(query)}${keyParam}`, {}, 7500);
       if (res.ok) {
         const data = await res.json();
         tracks = (data.items || []).map((v) => ({
@@ -425,7 +470,7 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 6. SYNCED LYRICS (LRCLIB)
+  // 7. SYNCED LYRICS (LRCLIB)
   // ==========================================
   function parseLRC(lrcText) {
     if (!lrcText) return [];
@@ -504,9 +549,11 @@ window.ByteAPI = (() => {
     FALLBACK_COVER,
     fetchHdArtwork,
     fetchTrendingTopPicks,
+    fetchBrowseCategoryCovers,
+    fetchArtistProfile,
+    fetchAlbumTracks,
     searchOfficialTracks,
     searchYoutubeTracks,
-    resolveBestYoutubeAudioUrl,
     searchDualCatalog,
     searchTracks,
     fetchLyrics,
