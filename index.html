@@ -39,7 +39,6 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
-    /* Apple Music Animated Fluid Mesh Background */
     @keyframes floatBlob1 {
       0%, 100% { transform: translate(0%, 0%) scale(1); }
       50% { transform: translate(12%, 18%) scale(1.15); }
@@ -60,7 +59,6 @@
       transition: background 1.2s ease;
     }
 
-    /* Apple Music Thin Sliders */
     input[type="range"].am-slider {
       -webkit-appearance: none;
       appearance: none;
@@ -88,7 +86,6 @@
       transform: scale(1.45);
     }
 
-    /* Fullscreen Player Sheet */
     #player-sheet {
       transform: translateY(100%);
       transition: transform 0.4s cubic-bezier(0.32, 0.72, 0, 1);
@@ -101,7 +98,6 @@
       transition: none;
     }
 
-    /* Artwork Play/Pause Scaling */
     #sheet-art-box {
       transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.45s ease;
     }
@@ -114,7 +110,6 @@
       box-shadow: 0 10px 25px -8px rgba(0, 0, 0, 0.6);
     }
 
-    /* Apple Music Synced Lyrics */
     .lyric-line {
       transition: transform 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94), opacity 0.35s ease, filter 0.35s ease;
       transform-origin: left center;
@@ -131,15 +126,18 @@
 </head>
 <body class="h-[100dvh] w-screen flex flex-col relative bg-black text-white">
 
-  <!-- Hidden Native Audio Engine -->
+  <!-- Primary Native HTML5 Audio Engine -->
   <audio id="audio-player" preload="auto" playsinline></audio>
+
+  <!-- Secondary YouTube Fallback Host (1x1 hidden) -->
+  <div class="fixed -left-10 -top-10 w-1 h-1 opacity-0 pointer-events-none overflow-hidden">
+    <div id="yt-player-host"></div>
+  </div>
 
   <!-- MAIN SCROLLABLE VIEWPORT -->
   <main id="main-scroll" class="flex-1 overflow-y-auto no-scrollbar pb-40" style="padding-top: calc(var(--safe-top) + 6px);">
 
-    <!-- ==========================================
-         TAB 1: HOME (APPLE MUSIC "LISTEN NOW")
-         ========================================== -->
+    <!-- TAB 1: HOME -->
     <section id="view-home" class="px-5 space-y-7">
       <div class="flex items-center justify-between pt-2">
         <h1 class="text-[32px] font-bold tracking-tight">Home</h1>
@@ -148,43 +146,43 @@
         </button>
       </div>
 
-      <!-- Top Picks Horizontal Cards -->
+      <!-- Top Picks -->
       <div class="space-y-3">
         <h2 class="text-xl font-bold tracking-tight">Top Picks for You</h2>
         <div class="flex gap-3.5 overflow-x-auto no-scrollbar -mx-5 px-5">
-          <button data-q="Top Global Hits 2026" class="quick-mix flex-shrink-0 w-64 rounded-2xl overflow-hidden bg-gradient-to-br from-[#fa243c] via-rose-600 to-amber-600 p-4 text-left flex flex-col justify-between h-72 shadow-lg active:scale-[0.98] transition">
+          <button data-q="Sabrina Carpenter" class="quick-mix flex-shrink-0 w-64 rounded-2xl overflow-hidden bg-gradient-to-br from-[#fa243c] via-rose-600 to-amber-600 p-4 text-left flex flex-col justify-between h-72 shadow-lg active:scale-[0.98] transition">
             <div>
               <span class="text-[10px] font-bold uppercase tracking-widest text-white/80">Made for You</span>
-              <h3 class="text-2xl font-extrabold leading-tight mt-1">Today’s Hits</h3>
+              <h3 class="text-2xl font-extrabold leading-tight mt-1">Today’s Pop Hits</h3>
             </div>
             <div class="bg-black/25 backdrop-blur-md rounded-xl p-3">
-              <p class="text-xs font-medium text-white/95">The biggest tracks right now, updated daily with zero ads.</p>
+              <p class="text-xs font-medium text-white/95">320kbps AAC streams with zero ads and synced lyrics.</p>
             </div>
           </button>
 
-          <button data-q="Chill R&B Late Night" class="quick-mix flex-shrink-0 w-64 rounded-2xl overflow-hidden bg-gradient-to-br from-indigo-600 via-purple-700 to-slate-900 p-4 text-left flex flex-col justify-between h-72 shadow-lg active:scale-[0.98] transition">
+          <button data-q="The Weeknd" class="quick-mix flex-shrink-0 w-64 rounded-2xl overflow-hidden bg-gradient-to-br from-indigo-600 via-purple-700 to-slate-900 p-4 text-left flex flex-col justify-between h-72 shadow-lg active:scale-[0.98] transition">
             <div>
               <span class="text-[10px] font-bold uppercase tracking-widest text-white/80">ByteMusic Chill</span>
-              <h3 class="text-2xl font-extrabold leading-tight mt-1">Midnight R&B</h3>
+              <h3 class="text-2xl font-extrabold leading-tight mt-1">After Hours R&B</h3>
             </div>
             <div class="bg-black/25 backdrop-blur-md rounded-xl p-3">
-              <p class="text-xs font-medium text-white/95">Smooth vocals, atmospheric beats, and late-night vibes.</p>
+              <p class="text-xs font-medium text-white/95">Smooth vocals, atmospheric synth, and late-night vibes.</p>
             </div>
           </button>
 
-          <button data-q="Malay Indie Pop Hits" class="quick-mix flex-shrink-0 w-64 rounded-2xl overflow-hidden bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-900 p-4 text-left flex flex-col justify-between h-72 shadow-lg active:scale-[0.98] transition">
+          <button data-q="Insomniacks" class="quick-mix flex-shrink-0 w-64 rounded-2xl overflow-hidden bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-900 p-4 text-left flex flex-col justify-between h-72 shadow-lg active:scale-[0.98] transition">
             <div>
               <span class="text-[10px] font-bold uppercase tracking-widest text-white/80">Local Spotlight</span>
-              <h3 class="text-2xl font-extrabold leading-tight mt-1">Nusantara Indie</h3>
+              <h3 class="text-2xl font-extrabold leading-tight mt-1">Malay Favorites</h3>
             </div>
             <div class="bg-black/25 backdrop-blur-md rounded-xl p-3">
-              <p class="text-xs font-medium text-white/95">Essential Malaysian & regional indie favorites.</p>
+              <p class="text-xs font-medium text-white/95">Malaysian pop-rock & regional hits powered by hybrid fallback.</p>
             </div>
           </button>
         </div>
       </div>
 
-      <!-- Recently Played 2-Column Square Grid -->
+      <!-- Recently Played -->
       <div id="home-recent-section" class="space-y-3 hidden">
         <div class="flex items-center justify-between">
           <h2 class="text-xl font-bold tracking-tight flex items-center gap-1">
@@ -197,15 +195,12 @@
       </div>
     </section>
 
-    <!-- ==========================================
-         TAB 2: SEARCH (APPLE MUSIC BROWSE + SEARCH)
-         ========================================== -->
+    <!-- TAB 2: SEARCH -->
     <section id="view-search" class="hidden px-5 space-y-5">
       <div class="pt-2">
         <h1 class="text-[32px] font-bold tracking-tight">Search</h1>
       </div>
 
-      <!-- iOS Search Bar -->
       <div class="flex items-center gap-2.5">
         <div class="relative flex-1">
           <svg class="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path stroke-linecap="round" d="M21 21l-4.35-4.35"/></svg>
@@ -215,39 +210,36 @@
         <button id="btn-search-cancel" class="hidden text-[15px] font-medium text-[#fa243c] active:opacity-70">Cancel</button>
       </div>
 
-      <!-- Apple Music Browse Categories Grid -->
+      <!-- Browse Categories -->
       <div id="browse-categories" class="space-y-3">
         <h2 class="text-lg font-bold tracking-tight">Browse Categories</h2>
         <div class="grid grid-cols-2 gap-3">
-          <button data-q="Pop Hits" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-pink-500 to-rose-600 p-3 text-left flex items-end active:scale-95 transition">
+          <button data-q="Billie Eilish" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-pink-500 to-rose-600 p-3 text-left flex items-end active:scale-95 transition">
             <span class="font-bold text-sm leading-tight">Pop</span>
           </button>
-          <button data-q="Lo-Fi Hip Hop Beats" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-violet-600 to-indigo-700 p-3 text-left flex items-end active:scale-95 transition">
+          <button data-q="Lofi Girl" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-violet-600 to-indigo-700 p-3 text-left flex items-end active:scale-95 transition">
             <span class="font-bold text-sm leading-tight">Lo-Fi & Chill</span>
           </button>
-          <button data-q="R&B Soul Hits" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-amber-500 to-orange-600 p-3 text-left flex items-end active:scale-95 transition">
+          <button data-q="SZA" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-amber-500 to-orange-600 p-3 text-left flex items-end active:scale-95 transition">
             <span class="font-bold text-sm leading-tight">R&B</span>
           </button>
-          <button data-q="K-Pop Hits" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-fuchsia-500 to-purple-700 p-3 text-left flex items-end active:scale-95 transition">
+          <button data-q="NewJeans" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-fuchsia-500 to-purple-700 p-3 text-left flex items-end active:scale-95 transition">
             <span class="font-bold text-sm leading-tight">K-Pop</span>
           </button>
-          <button data-q="Anime Openings & OST" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-sky-500 to-blue-700 p-3 text-left flex items-end active:scale-95 transition">
-            <span class="font-bold text-sm leading-tight">Anime</span>
+          <button data-q="YOASOBI" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-sky-500 to-blue-700 p-3 text-left flex items-end active:scale-95 transition">
+            <span class="font-bold text-sm leading-tight">J-Pop & Anime</span>
           </button>
-          <button data-q="Acoustic Focus Study" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-teal-500 to-emerald-700 p-3 text-left flex items-end active:scale-95 transition">
-            <span class="font-bold text-sm leading-tight">Focus</span>
+          <button data-q="Coldplay" class="cat-card relative h-24 rounded-xl overflow-hidden bg-gradient-to-br from-teal-500 to-emerald-700 p-3 text-left flex items-end active:scale-95 transition">
+            <span class="font-bold text-sm leading-tight">Alternative</span>
           </button>
         </div>
       </div>
 
-      <!-- Search Results -->
       <div id="search-status" class="text-xs text-zinc-400 hidden"></div>
       <div id="search-results" class="divide-y divide-white/10"></div>
     </section>
 
-    <!-- ==========================================
-         TAB 3: LIBRARY (APPLE MUSIC LIST + GRID)
-         ========================================== -->
+    <!-- TAB 3: LIBRARY -->
     <section id="view-library" class="hidden px-5 space-y-6">
       <div class="pt-2">
         <h1 class="text-[32px] font-bold tracking-tight">Library</h1>
@@ -286,9 +278,7 @@
       </div>
     </section>
 
-    <!-- ==========================================
-         TAB 4: LOCAL DEVICE FILES
-         ========================================== -->
+    <!-- TAB 4: LOCAL FILES -->
     <section id="view-local" class="hidden px-5 space-y-5">
       <div class="pt-2">
         <h1 class="text-[32px] font-bold tracking-tight">Local Audio</h1>
@@ -313,9 +303,7 @@
 
   </main>
 
-  <!-- ==========================================
-       APPLE MUSIC FLOATING GLASS MINI-PLAYER
-       ========================================== -->
+  <!-- FLOATING GLASS MINI-PLAYER -->
   <div id="mini-player" class="hidden fixed left-2.5 right-2.5 z-20 rounded-[14px] bg-zinc-800/80 backdrop-blur-2xl border border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.65)] overflow-hidden" style="bottom: calc(var(--safe-bottom) + 56px);">
     <div class="flex items-center justify-between px-2.5 py-2 gap-2.5">
       <div id="mini-tap-area" class="flex items-center gap-3 flex-1 min-w-0 cursor-pointer">
@@ -339,9 +327,7 @@
     </div>
   </div>
 
-  <!-- ==========================================
-       iOS TRANSLUCENT TAB BAR
-       ========================================== -->
+  <!-- iOS TRANSLUCENT TAB BAR -->
   <nav class="fixed bottom-0 inset-x-0 z-20 bg-zinc-950/85 backdrop-blur-2xl border-t border-white/10 flex justify-around items-center pt-1.5" style="padding-bottom: calc(var(--safe-bottom) + 4px);">
     <button data-tab="home" class="nav-btn flex flex-col items-center gap-0.5 text-[#fa243c] w-16">
       <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3L4 9v12h5v-7h6v7h5V9l-8-6z"/></svg>
@@ -361,9 +347,7 @@
     </button>
   </nav>
 
-  <!-- ==========================================
-       APPLE MUSIC FULL-SCREEN NOW PLAYING SHEET
-       ========================================== -->
+  <!-- FULL-SCREEN NOW PLAYING SHEET -->
   <div id="player-sheet" class="fixed inset-0 z-40 bg-zinc-950 flex flex-col justify-between px-7 overflow-hidden" style="padding-top: calc(var(--safe-top) + 6px); padding-bottom: calc(var(--safe-bottom) + 12px);">
     
     <!-- Animated Fluid Mesh Background -->
@@ -476,7 +460,7 @@
         </button>
 
         <div id="audio-badge" class="px-2.5 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-white/70 uppercase">
-          AAC • Ad-Free
+          320KBPS AAC
         </div>
 
         <button id="btn-mode-queue" class="p-2.5 rounded-xl text-white/60 hover:text-white active:scale-90 transition" aria-label="Playing Next">
@@ -491,18 +475,16 @@
   <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-5">
     <div class="w-full max-w-sm rounded-2xl bg-zinc-900 border border-white/10 p-5 space-y-4">
       <div class="flex items-center justify-between">
-        <h3 class="text-base font-bold">ByteMusic Settings</h3>
+        <h3 class="text-base font-bold">ByteMusic Engine</h3>
         <button id="btn-close-settings" class="text-[#fa243c] font-semibold text-sm">Done</button>
       </div>
       <div class="space-y-1.5">
-        <label class="text-xs text-zinc-400">Custom Cloudflare Worker URL (Optional)</label>
-        <input id="worker-url-input" type="url" placeholder="https://bytemusic-api.yourname.workers.dev"
-          class="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-white/30" />
-        <p class="text-[11px] text-zinc-500">Leave blank to auto-discover live Piped & Invidious nodes.</p>
-      </div>
-      <div class="pt-1 border-t border-white/10 flex items-center justify-between text-[11px] text-zinc-400">
-        <span id="node-health-status">Active nodes: discovering...</span>
-        <button id="btn-refresh-nodes" class="text-[#fa243c] font-semibold">Refresh Nodes</button>
+        <label class="text-xs text-zinc-400">Primary Stream Source</label>
+        <select id="engine-pref-select" class="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none">
+          <option value="hybrid">Hybrid (320kbps AAC + YouTube Fallback)</option>
+          <option value="youtube">YouTube Official Player Only</option>
+        </select>
+        <p class="text-[11px] text-zinc-500">Hybrid gives 320kbps ad-free AAC with lock-screen controls, and falls back to YouTube for rare songs.</p>
       </div>
     </div>
   </div>
@@ -510,30 +492,33 @@
   <!-- Toast -->
   <div id="toast" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-900/95 backdrop-blur-xl border border-white/15 text-xs font-semibold text-white shadow-xl opacity-0 pointer-events-none transition-opacity duration-300"></div>
 
+  <!-- Load Official YouTube IFrame API asynchronously for fallback -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+
   <script>
     // ==========================================
-    // 1. RESILIENT MULTI-ENGINE NODE DISCOVERY
+    // 1. HYBRID STREAMING CONFIG (SAAVN + YT)
     // ==========================================
-    const DEFAULT_PIPED = [
+    const SAAVN_ENDPOINTS = [
+      'https://saavn.sumit.co',
+      'https://jiosaavn-api-privatecvc2.vercel.app'
+    ];
+
+    const PIPED_SEARCH_NODES = [
       'https://pipedapi.kavin.rocks',
       'https://api.piped.private.coffee',
       'https://pipedapi.adminforge.de',
       'https://pipedapi.drgns.space'
     ];
 
-    const DEFAULT_INVIDIOUS = [
-      'https://inv.thepixora.com',
-      'https://invidious.nerdvpn.de',
-      'https://iv.datura.network',
-      'https://invidious.jing.rocks'
-    ];
-
     const FALLBACK_COVER = 'https://cdn-icons-png.flaticon.com/512/3844/3844724.png';
 
     const state = {
-      pipedInstances: [...DEFAULT_PIPED],
-      invidiousInstances: [...DEFAULT_INVIDIOUS],
-      nodesLoaded: false,
+      enginePref: localStorage.getItem('bytemusic_engine') || 'hybrid',
+      activeEngine: 'audio', // 'audio' | 'youtube'
+      ytPlayer: null,
+      ytReady: false,
+      ytTimer: null,
       queue: [],
       currentIndex: -1,
       isPlaying: false,
@@ -544,75 +529,62 @@
       activeLyricIdx: -1,
       liked: JSON.parse(localStorage.getItem('bytemusic_liked') || '[]'),
       recent: JSON.parse(localStorage.getItem('bytemusic_recent') || '[]'),
-      localTracks: [],
-      workerUrl: localStorage.getItem('bytemusic_worker_url') || ''
+      localTracks: []
     };
 
     const audio = document.getElementById('audio-player');
 
-    async function fetchJsonWithTimeout(url, timeoutMs = 4500) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        const res = await fetch(url, { signal: controller.signal });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return await res.json();
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-
-    // Auto-discover live Piped & Invidious instances in parallel
-    async function discoverLiveNodes(force = false) {
-      if (state.nodesLoaded && !force) return;
-
-      const [pipedRes, invRes] = await Promise.allSettled([
-        fetchJsonWithTimeout('https://piped-instances.kavin.rocks/', 4500),
-        fetchJsonWithTimeout('https://api.invidious.io/instances.json?sort_by=health', 4500)
-      ]);
-
-      if (pipedRes.status === 'fulfilled' && Array.isArray(pipedRes.value)) {
-        const livePiped = pipedRes.value
-          .filter(i => i && typeof i.api_url === 'string' && i.api_url.startsWith('https://') && i.up_to_date !== false)
-          .map(i => i.api_url.replace(/\/$/, ''));
-        if (livePiped.length) {
-          state.pipedInstances = [...new Set([...livePiped, ...DEFAULT_PIPED])];
+    // Initialize YouTube IFrame Player when API script loads
+    window.onYouTubeIframeAPIReady = function () {
+      state.ytPlayer = new YT.Player('yt-player-host', {
+        height: '1',
+        width: '1',
+        playerVars: {
+          autoplay: 1,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
+          modestbranding: 1,
+          playsinline: 1,
+          rel: 0
+        },
+        events: {
+          onReady: () => { state.ytReady = true; },
+          onStateChange: (e) => {
+            if (state.activeEngine !== 'youtube') return;
+            if (e.data === YT.PlayerState.PLAYING) {
+              state.isPlaying = true;
+              updatePlayStateUI();
+              startYtProgressLoop();
+            } else if (e.data === YT.PlayerState.PAUSED) {
+              state.isPlaying = false;
+              updatePlayStateUI();
+              stopYtProgressLoop();
+            } else if (e.data === YT.PlayerState.ENDED) {
+              stopYtProgressLoop();
+              playNext();
+            }
+          },
+          onError: () => {
+            if (state.activeEngine === 'youtube') {
+              showToast('Track restricted—skipping to next');
+              setTimeout(playNext, 800);
+            }
+          }
         }
-      }
-
-      if (invRes.status === 'fulfilled' && Array.isArray(invRes.value)) {
-        const liveInv = invRes.value
-          .filter(entry => Array.isArray(entry) && entry[1]?.type === 'https' && entry[1]?.api === true)
-          .map(entry => (entry[1].uri || '').replace(/\/$/, ''))
-          .filter(uri => uri.startsWith('https://'));
-        if (liveInv.length) {
-          state.invidiousInstances = [...new Set([...liveInv.slice(0, 8), ...DEFAULT_INVIDIOUS])];
-        }
-      }
-
-      state.nodesLoaded = true;
-      updateNodeHealthUI();
-    }
-
-    function updateNodeHealthUI() {
-      const el = document.getElementById('node-health-status');
-      if (el) {
-        el.textContent = `Ready: ${state.pipedInstances.length} Piped • ${state.invidiousInstances.length} Invidious nodes`;
-      }
-    }
-
-    // Promote a working node to index 0 so subsequent requests succeed instantly
-    function promoteNode(list, url) {
-      const idx = list.indexOf(url);
-      if (idx > 0) {
-        list.splice(idx, 1);
-        list.unshift(url);
-      }
-    }
+      });
+    };
 
     // ==========================================
-    // 2. SEARCH ENGINE (PIPED -> INVIDIOUS)
+    // 2. HELPERS & SEARCH (SAAVN -> PIPED/YT)
     // ==========================================
+    function decodeHtml(str) {
+      if (!str) return '';
+      const txt = document.createElement('textarea');
+      txt.innerHTML = str;
+      return txt.value;
+    }
+
     function showToast(msg) {
       const t = document.getElementById('toast');
       t.textContent = msg;
@@ -626,6 +598,73 @@
       const m = Math.floor(sec / 60);
       const s = Math.floor(sec % 60).toString().padStart(2, '0');
       return `${m}:${s}`;
+    }
+
+    async function fetchJsonTimeout(url, ms = 5000) {
+      const controller = new AbortController();
+      const id = setTimeout(() => controller.abort(), ms);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } finally {
+        clearTimeout(id);
+      }
+    }
+
+    async function searchSaavn(query) {
+      for (const base of SAAVN_ENDPOINTS) {
+        try {
+          const json = await fetchJsonTimeout(`${base}/api/search/songs?query=${encodeURIComponent(query)}&limit=18`, 5500);
+          const list = json?.data?.results || json?.results || [];
+          const normalized = list.map(item => {
+            const imgs = item.image || [];
+            const bestImg = imgs.find(i => i.quality === '500x500') || imgs[imgs.length - 1];
+            const dls = item.downloadUrl || [];
+            const bestDl = dls.find(d => d.quality === '320kbps')
+              || dls.find(d => d.quality === '160kbps')
+              || dls[dls.length - 1];
+
+            const artistNames = item.artists?.primary?.map(a => a.name).join(', ')
+              || item.primaryArtists
+              || 'Unknown Artist';
+
+            return {
+              id: `saavn_${item.id}`,
+              source: 'saavn',
+              title: decodeHtml(item.name || item.title),
+              artist: decodeHtml(artistNames),
+              cover: bestImg?.url || bestImg?.link || FALLBACK_COVER,
+              streamUrl: bestDl?.url || bestDl?.link || null,
+              duration: Number(item.duration) || 0,
+              isLocal: false
+            };
+          }).filter(t => t.streamUrl && t.title);
+
+          if (normalized.length) return normalized;
+        } catch (_) {}
+      }
+      return [];
+    }
+
+    async function searchYouTubeCatalog(query) {
+      for (const base of PIPED_SEARCH_NODES) {
+        try {
+          const data = await fetchJsonTimeout(`${base}/search?q=${encodeURIComponent(query)}&filter=music_songs`, 4500);
+          const items = (data?.items || []).filter(i => i.url && i.title).map(item => ({
+            id: item.url.replace('/watch?v=', ''),
+            source: 'youtube',
+            title: item.title,
+            artist: (item.uploaderName || 'Unknown Artist').replace(' - Topic', ''),
+            cover: item.thumbnail || FALLBACK_COVER,
+            streamUrl: null,
+            duration: item.duration || 0,
+            isLocal: false
+          }));
+          if (items.length) return items;
+        } catch (_) {}
+      }
+      return [];
     }
 
     async function searchMusic(query) {
@@ -647,159 +686,206 @@
       statusEl.textContent = `Searching "${query}"...`;
       statusEl.classList.remove('hidden');
 
-      await discoverLiveNodes();
-      const pipedPath = `/search?q=${encodeURIComponent(query)}&filter=music_songs`;
+      let tracks = [];
 
-      // 1. Custom Worker (if configured)
-      if (state.workerUrl) {
-        try {
-          const cleanBase = state.workerUrl.replace(/\/$/, '');
-          const data = await fetchJsonWithTimeout(`${cleanBase}?path=${encodeURIComponent(pipedPath)}`, 5000);
-          const items = normalizePipedSearch(data);
-          if (items.length) {
-            statusEl.classList.add('hidden');
-            renderTrackRows(resultsEl, items);
-            return;
-          }
-        } catch (_) {}
+      if (state.enginePref === 'youtube') {
+        tracks = await searchYouTubeCatalog(query);
+      } else {
+        // Hybrid: query 320kbps AAC catalog first, supplement with YouTube if few results
+        tracks = await searchSaavn(query);
+        if (tracks.length < 4) {
+          const ytTracks = await searchYouTubeCatalog(query);
+          tracks = [...tracks, ...ytTracks];
+        }
       }
 
-      // 2. Try Top 6 Live Piped Instances
-      for (const base of state.pipedInstances.slice(0, 6)) {
-        try {
-          const data = await fetchJsonWithTimeout(`${base}${pipedPath}`, 4500);
-          const items = normalizePipedSearch(data);
-          if (items.length) {
-            promoteNode(state.pipedInstances, base);
-            statusEl.classList.add('hidden');
-            renderTrackRows(resultsEl, items);
-            return;
-          }
-        } catch (_) {}
+      if (tracks.length) {
+        statusEl.classList.add('hidden');
+        renderTrackRows(resultsEl, tracks);
+      } else {
+        statusEl.textContent = `No results found for "${query}". Try another search.`;
+        resultsEl.innerHTML = '';
       }
-
-      // 3. Fallback to Live Invidious Instances
-      for (const base of state.invidiousInstances.slice(0, 5)) {
-        try {
-          const data = await fetchJsonWithTimeout(`${base}/api/v1/search?q=${encodeURIComponent(query)}&type=video`, 5000);
-          const items = normalizeInvidiousSearch(data);
-          if (items.length) {
-            promoteNode(state.invidiousInstances, base);
-            statusEl.classList.add('hidden');
-            renderTrackRows(resultsEl, items);
-            return;
-          }
-        } catch (_) {}
-      }
-
-      statusEl.textContent = 'All search nodes are currently busy. Please try again.';
-    }
-
-    function normalizePipedSearch(data) {
-      return (data?.items || []).filter(i => i.url && i.title).map(item => ({
-        id: item.url.replace('/watch?v=', ''),
-        title: item.title,
-        artist: (item.uploaderName || 'Unknown Artist').replace(' - Topic', ''),
-        cover: item.thumbnail,
-        duration: item.duration || 0,
-        isLocal: false
-      }));
-    }
-
-    function normalizeInvidiousSearch(data) {
-      if (!Array.isArray(data)) return [];
-      return data.filter(i => i.type === 'video' && i.videoId && i.title).map(item => {
-        const thumb = item.videoThumbnails?.find(t => t.quality === 'medium' || t.quality === 'high')?.url
-          || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`;
-        return {
-          id: item.videoId,
-          title: item.title,
-          artist: (item.author || 'Unknown Artist').replace(' - Topic', ''),
-          cover: thumb,
-          duration: item.lengthSeconds || 0,
-          isLocal: false
-        };
-      });
     }
 
     // ==========================================
-    // 3. STREAM RESOLVER & PLAYBACK FAILOVER
+    // 3. UNIFIED PLAYBACK ENGINE (AUDIO + YT)
     // ==========================================
-    function pickBestAudioUrl(streams, mimeKey = 'mimeType', bitrateKey = 'bitrate') {
-      if (!Array.isArray(streams) || !streams.length) return null;
-      const m4a = streams
-        .filter(s => s[mimeKey] && s[mimeKey].includes('mp4') && s.url)
-        .sort((a, b) => (b[bitrateKey] || 0) - (a[bitrateKey] || 0));
-      if (m4a.length) return m4a[0];
-
-      const anyAudio = streams
-        .filter(s => s.url)
-        .sort((a, b) => (b[bitrateKey] || 0) - (a[bitrateKey] || 0));
-      return anyAudio[0] || null;
+    function stopAllPlayback() {
+      audio.pause();
+      stopYtProgressLoop();
+      if (state.ytReady && state.ytPlayer?.stopVideo) {
+        try { state.ytPlayer.stopVideo(); } catch (_) {}
+      }
     }
 
-    async function tryPlayUrl(url) {
-      audio.src = url;
-      await audio.play();
+    async function playTrackFromList(list, index) {
+      state.queue = [...list];
+      state.currentIndex = index;
+      await startCurrentTrack();
     }
 
-    async function resolveAndPlayRemote(videoId) {
-      await discoverLiveNodes();
+    async function startCurrentTrack() {
+      const track = state.queue[state.currentIndex];
+      if (!track) return;
+
+      stopAllPlayback();
+      updatePlayerUI(track);
+      renderSheetQueue();
+      saveToRecent(track);
+      loadLyrics(track);
+
       const badgeEl = document.getElementById('audio-badge');
 
-      // 1. Custom Worker
-      if (state.workerUrl) {
-        try {
-          const cleanBase = state.workerUrl.replace(/\/$/, '');
-          const data = await fetchJsonWithTimeout(`${cleanBase}?path=${encodeURIComponent(`/streams/${videoId}`)}`, 5500);
-          const best = pickBestAudioUrl(data.audioStreams);
-          if (best?.url) {
-            await tryPlayUrl(best.url);
-            badgeEl.textContent = 'AAC • WORKER';
-            return;
+      try {
+        if (track.isLocal) {
+          state.activeEngine = 'audio';
+          badgeEl.textContent = 'LOSSLESS • LOCAL';
+          audio.src = track.localUrl;
+          await audio.play();
+        } else if (track.source === 'saavn' && track.streamUrl) {
+          state.activeEngine = 'audio';
+          badgeEl.textContent = '320KBPS AAC • AD-FREE';
+          audio.src = track.streamUrl;
+          await audio.play();
+        } else {
+          // YouTube Official IFrame Fallback
+          state.activeEngine = 'youtube';
+          badgeEl.textContent = 'YOUTUBE STREAM';
+          if (!state.ytReady) {
+            showToast('Initializing player...');
+            await new Promise(r => setTimeout(r, 1200));
           }
-        } catch (_) {}
-      }
-
-      // 2. Live Piped Instances
-      for (const base of state.pipedInstances.slice(0, 6)) {
-        try {
-          const data = await fetchJsonWithTimeout(`${base}/streams/${videoId}`, 5000);
-          const best = pickBestAudioUrl(data.audioStreams);
-          if (best?.url) {
-            await tryPlayUrl(best.url);
-            promoteNode(state.pipedInstances, base);
-            badgeEl.textContent = 'AAC • PIPED';
-            return;
+          if (state.ytReady && state.ytPlayer) {
+            state.ytPlayer.setVolume(Math.round(audio.volume * 100));
+            state.ytPlayer.loadVideoById(track.id);
+          } else {
+            throw new Error('Player still loading—tap again');
           }
-        } catch (_) {}
-      }
+        }
 
-      // 3. Live Invidious Fallback
-      for (const base of state.invidiousInstances.slice(0, 5)) {
-        try {
-          const data = await fetchJsonWithTimeout(`${base}/api/v1/videos/${videoId}`, 5500);
-          const audioFormats = (data.adaptiveFormats || []).filter(f => f.type && f.type.startsWith('audio/'));
-          const best = pickBestAudioUrl(audioFormats, 'type', 'bitrate');
-          if (best) {
-            // Try direct URL first, then local Invidious proxy if direct is blocked
-            const candidates = [best.url];
-            if (best.itag) {
-              candidates.push(`${base}/latest_version?id=${videoId}&itag=${best.itag}&local=true`);
-            }
-            for (const url of candidates) {
-              try {
-                await tryPlayUrl(url);
-                promoteNode(state.invidiousInstances, base);
-                badgeEl.textContent = 'AAC • INVIDIOUS';
-                return;
-              } catch (_) {}
-            }
-          }
-        } catch (_) {}
+        state.isPlaying = true;
+        updatePlayStateUI();
+        setupMediaSession(track);
+      } catch (err) {
+        showToast(err.message || 'Tap play to start');
+        state.isPlaying = false;
+        updatePlayStateUI();
       }
+    }
 
-      throw new Error('All streaming nodes busy. Tap to retry.');
+    function togglePlay() {
+      const track = state.queue[state.currentIndex];
+      if (!track) return;
+
+      if (state.activeEngine === 'youtube' && state.ytReady) {
+        if (state.isPlaying) state.ytPlayer.pauseVideo();
+        else state.ytPlayer.playVideo();
+      } else {
+        if (!audio.src) return;
+        if (audio.paused) audio.play();
+        else audio.pause();
+      }
+    }
+
+    function seekToPercent(pct) {
+      if (state.activeEngine === 'youtube' && state.ytReady) {
+        const dur = state.ytPlayer.getDuration?.() || 0;
+        if (dur) state.ytPlayer.seekTo((pct / 100) * dur, true);
+      } else if (audio.duration) {
+        audio.currentTime = (pct / 100) * audio.duration;
+      }
+    }
+
+    function playNext() {
+      if (!state.queue.length) return;
+      if (state.repeat === 'one') {
+        seekToPercent(0);
+        if (!state.isPlaying) togglePlay();
+        return;
+      }
+      if (state.shuffle) {
+        state.currentIndex = Math.floor(Math.random() * state.queue.length);
+      } else {
+        state.currentIndex = (state.currentIndex + 1) % state.queue.length;
+      }
+      startCurrentTrack();
+    }
+
+    function playPrev() {
+      const curTime = state.activeEngine === 'youtube'
+        ? (state.ytPlayer?.getCurrentTime?.() || 0)
+        : audio.currentTime;
+
+      if (curTime > 3) {
+        seekToPercent(0);
+        return;
+      }
+      if (!state.queue.length) return;
+      state.currentIndex = (state.currentIndex - 1 + state.queue.length) % state.queue.length;
+      startCurrentTrack();
+    }
+
+    function updateProgressBar(cur, dur) {
+      const pct = dur ? (cur / dur) * 100 : 0;
+      document.getElementById('mini-progress').style.width = `${pct}%`;
+      document.getElementById('seek-slider').value = pct;
+      document.getElementById('time-current').textContent = formatTime(cur);
+      const rem = dur ? dur - cur : 0;
+      document.getElementById('time-remaining').textContent = `-${formatTime(rem)}`;
+      syncLyricsHighlight(cur);
+    }
+
+    function startYtProgressLoop() {
+      stopYtProgressLoop();
+      state.ytTimer = setInterval(() => {
+        if (state.activeEngine === 'youtube' && state.ytReady) {
+          const cur = state.ytPlayer.getCurrentTime?.() || 0;
+          const dur = state.ytPlayer.getDuration?.() || 0;
+          updateProgressBar(cur, dur);
+        }
+      }, 300);
+    }
+
+    function stopYtProgressLoop() {
+      if (state.ytTimer) {
+        clearInterval(state.ytTimer);
+        state.ytTimer = null;
+      }
+    }
+
+    audio.addEventListener('play', () => {
+      if (state.activeEngine === 'audio') { state.isPlaying = true; updatePlayStateUI(); }
+    });
+    audio.addEventListener('pause', () => {
+      if (state.activeEngine === 'audio') { state.isPlaying = false; updatePlayStateUI(); }
+    });
+    audio.addEventListener('ended', () => {
+      if (state.activeEngine === 'audio') playNext();
+    });
+    audio.addEventListener('timeupdate', () => {
+      if (state.activeEngine === 'audio') {
+        updateProgressBar(audio.currentTime, audio.duration);
+      }
+    });
+
+    function setupMediaSession(track) {
+      if (!('mediaSession' in navigator)) return;
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.title,
+        artist: track.artist,
+        album: 'ByteMusic',
+        artwork: track.cover ? [{ src: track.cover, sizes: '512x512', type: 'image/jpeg' }] : []
+      });
+      navigator.mediaSession.setActionHandler('play', togglePlay);
+      navigator.mediaSession.setActionHandler('pause', togglePlay);
+      navigator.mediaSession.setActionHandler('previoustrack', playPrev);
+      navigator.mediaSession.setActionHandler('nexttrack', playNext);
+      navigator.mediaSession.setActionHandler('seekto', (d) => {
+        if (d.seekTime != null && state.activeEngine === 'audio') {
+          audio.currentTime = d.seekTime;
+        }
+      });
     }
 
     // ==========================================
@@ -874,7 +960,8 @@
 
       try {
         const cleanTitle = track.title.replace(/\(.*?\)|\[.*?\]/g, '').trim();
-        const url = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(track.artist)}`;
+        const primaryArtist = track.artist.split(',')[0].trim();
+        const url = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(primaryArtist)}`;
         const res = await fetch(url);
         if (!res.ok) throw new Error('Not found');
         const data = await res.json();
@@ -903,8 +990,14 @@
 
       container.querySelectorAll('.lyric-line').forEach(el => {
         el.addEventListener('click', () => {
-          audio.currentTime = parseFloat(el.dataset.time);
-          if (audio.paused) audio.play();
+          const targetSec = parseFloat(el.dataset.time);
+          if (state.activeEngine === 'youtube' && state.ytReady) {
+            state.ytPlayer.seekTo(targetSec, true);
+            state.ytPlayer.playVideo();
+          } else {
+            audio.currentTime = targetSec;
+            if (audio.paused) audio.play();
+          }
         });
       });
     }
@@ -928,105 +1021,7 @@
     }
 
     // ==========================================
-    // 6. PLAYBACK & MEDIA SESSION ENGINE
-    // ==========================================
-    async function playTrackFromList(list, index) {
-      state.queue = [...list];
-      state.currentIndex = index;
-      await startCurrentTrack();
-    }
-
-    async function startCurrentTrack() {
-      const track = state.queue[state.currentIndex];
-      if (!track) return;
-
-      updatePlayerUI(track);
-      renderSheetQueue();
-      saveToRecent(track);
-      loadLyrics(track);
-
-      try {
-        if (track.isLocal) {
-          document.getElementById('audio-badge').textContent = 'LOSSLESS • LOCAL';
-          await tryPlayUrl(track.localUrl);
-        } else {
-          document.getElementById('audio-badge').textContent = 'CONNECTING...';
-          await resolveAndPlayRemote(track.id);
-        }
-        state.isPlaying = true;
-        updatePlayStateUI();
-        setupMediaSession(track);
-      } catch (err) {
-        document.getElementById('audio-badge').textContent = 'OFFLINE • RETRY';
-        showToast(err.message || 'Playback error');
-        state.isPlaying = false;
-        updatePlayStateUI();
-      }
-    }
-
-    function setupMediaSession(track) {
-      if (!('mediaSession' in navigator)) return;
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: track.title,
-        artist: track.artist,
-        album: 'ByteMusic',
-        artwork: track.cover ? [{ src: track.cover, sizes: '512x512', type: 'image/jpeg' }] : []
-      });
-      navigator.mediaSession.setActionHandler('play', () => audio.play());
-      navigator.mediaSession.setActionHandler('pause', () => audio.pause());
-      navigator.mediaSession.setActionHandler('previoustrack', playPrev);
-      navigator.mediaSession.setActionHandler('nexttrack', playNext);
-      navigator.mediaSession.setActionHandler('seekto', (d) => {
-        if (d.seekTime != null) audio.currentTime = d.seekTime;
-      });
-    }
-
-    function togglePlay() {
-      if (!audio.src) return;
-      if (audio.paused) audio.play();
-      else audio.pause();
-    }
-
-    function playNext() {
-      if (!state.queue.length) return;
-      if (state.repeat === 'one') {
-        audio.currentTime = 0;
-        audio.play();
-        return;
-      }
-      if (state.shuffle) {
-        state.currentIndex = Math.floor(Math.random() * state.queue.length);
-      } else {
-        state.currentIndex = (state.currentIndex + 1) % state.queue.length;
-      }
-      startCurrentTrack();
-    }
-
-    function playPrev() {
-      if (audio.currentTime > 3) {
-        audio.currentTime = 0;
-        return;
-      }
-      if (!state.queue.length) return;
-      state.currentIndex = (state.currentIndex - 1 + state.queue.length) % state.queue.length;
-      startCurrentTrack();
-    }
-
-    audio.addEventListener('play', () => { state.isPlaying = true; updatePlayStateUI(); });
-    audio.addEventListener('pause', () => { state.isPlaying = false; updatePlayStateUI(); });
-    audio.addEventListener('ended', playNext);
-    audio.addEventListener('timeupdate', () => {
-      const pct = audio.duration ? (audio.currentTime / audio.duration) * 100 : 0;
-      document.getElementById('mini-progress').style.width = `${pct}%`;
-      document.getElementById('seek-slider').value = pct;
-      document.getElementById('time-current').textContent = formatTime(audio.currentTime);
-      const rem = audio.duration ? audio.duration - audio.currentTime : 0;
-      document.getElementById('time-remaining').textContent = `-${formatTime(rem)}`;
-      syncLyricsHighlight(audio.currentTime);
-    });
-
-    // ==========================================
-    // 7. UI RENDERING & APPLE MUSIC STATE
+    // 6. UI RENDERING & APPLE MUSIC STATE
     // ==========================================
     function updatePlayerUI(track) {
       const cover = track.cover || FALLBACK_COVER;
@@ -1178,7 +1173,7 @@
     }
 
     // ==========================================
-    // 8. NAVIGATION, GESTURES & EVENTS
+    // 7. NAVIGATION, GESTURES & EVENTS
     // ==========================================
     function switchTab(tab) {
       document.querySelectorAll('.nav-btn').forEach(b => {
@@ -1230,6 +1225,7 @@
       if (!files.length) return;
       state.localTracks = files.map((file, i) => ({
         id: `local-${Date.now()}-${i}`,
+        source: 'local',
         title: file.name.replace(/\.[^/.]+$/, ''),
         artist: 'Local Device File',
         cover: FALLBACK_COVER,
@@ -1271,10 +1267,14 @@
     document.getElementById('compact-like').addEventListener('click', toggleFavoriteCurrent);
 
     document.getElementById('seek-slider').addEventListener('input', (e) => {
-      if (audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration;
+      seekToPercent(parseFloat(e.target.value));
     });
     document.getElementById('volume-slider').addEventListener('input', (e) => {
-      audio.volume = parseFloat(e.target.value);
+      const vol = parseFloat(e.target.value);
+      audio.volume = vol;
+      if (state.ytReady && state.ytPlayer?.setVolume) {
+        state.ytPlayer.setVolume(Math.round(vol * 100));
+      }
     });
 
     document.getElementById('btn-mode-lyrics').addEventListener('click', () => setSheetMode('lyrics'));
@@ -1296,27 +1296,19 @@
       renderHomeRecent();
     });
     document.getElementById('btn-settings').addEventListener('click', () => {
-      document.getElementById('worker-url-input').value = state.workerUrl;
-      updateNodeHealthUI();
+      document.getElementById('engine-pref-select').value = state.enginePref;
       document.getElementById('settings-modal').classList.remove('hidden');
     });
-    document.getElementById('btn-refresh-nodes').addEventListener('click', async () => {
-      showToast('Refreshing live nodes...');
-      await discoverLiveNodes(true);
-      showToast('Node list updated');
-    });
     document.getElementById('btn-close-settings').addEventListener('click', () => {
-      state.workerUrl = document.getElementById('worker-url-input').value.trim();
-      localStorage.setItem('bytemusic_worker_url', state.workerUrl);
+      state.enginePref = document.getElementById('engine-pref-select').value;
+      localStorage.setItem('bytemusic_engine', state.enginePref);
       document.getElementById('settings-modal').classList.add('hidden');
-      showToast('Settings saved');
+      showToast('Engine settings saved');
     });
 
-    // Init
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
-    discoverLiveNodes();
     renderHomeRecent();
     renderLibrary();
   </script>
