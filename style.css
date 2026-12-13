@@ -106,10 +106,16 @@ input[type="range"].am-slider:active::-webkit-slider-thumb {
   box-shadow: 0 10px 25px -8px rgba(0, 0, 0, 0.6);
 }
 
+/* Apple Music Synced Lyrics Distance Blur & Glow */
 .lyric-line {
   transition: transform 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94), opacity 0.35s ease, filter 0.35s ease;
   transform-origin: left center;
-  opacity: 0.35;
+  opacity: 0.28;
+  filter: blur(1.3px);
+}
+
+.lyric-line.near {
+  opacity: 0.52;
   filter: blur(0.4px);
 }
 
@@ -118,4 +124,23 @@ input[type="range"].am-slider:active::-webkit-slider-thumb {
   filter: blur(0);
   transform: scale(1.04);
   color: #ffffff;
+  text-shadow: 0 2px 18px rgba(255, 255, 255, 0.28);
 }
+
+/* Instrumental Interlude Pulsing Dots */
+@keyframes pulseDot {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.2); }
+}
+
+.interlude-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 6px;
+  animation: pulseDot 1.4s ease-in-out infinite;
+}
+.interlude-dot:nth-child(2) { animation-delay: 0.2s; }
+.interlude-dot:nth-child(3) { animation-delay: 0.4s; }
