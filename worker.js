@@ -32,7 +32,7 @@ const SAFARI_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Mobile/15E148 Safari/604.1';
 
 // ==========================================
-// 0. YOUTUBE VISITOR DATA TOKEN (Bypasses Unauthenticated InnerTube 403)
+// 0. YOUTUBE VISITOR DATA TOKEN
 // ==========================================
 async function getYoutubeVisitorData(ctx) {
   const cacheKey = new Request('https://bytemusic-visitor.internal/v1/token', { method: 'GET' });
@@ -86,7 +86,7 @@ async function handleYtStream(request, ctx) {
   }
 
   const rangeHeader = request.headers.get('Range') || 'bytes=0-';
-  const cacheKey = new Request(`https://bytemusic-stream-cache.internal/v3/${videoId}`, {
+  const cacheKey = new Request(`https://bytemusic-stream-cache.internal/v4/${videoId}`, {
     method: 'GET'
   });
   const cache = caches.default;
@@ -97,7 +97,7 @@ async function handleYtStream(request, ctx) {
       const saved = await cached.json();
       if (saved?.url) {
         const hit = await fetchAndVerifyAudio(saved.url, rangeHeader, saved.ua || SAFARI_UA, saved.source || 'cache');
-        if (hit) {
+        if (hit?.ok) {
           return buildAudioProxyResponse(hit.response, rangeHeader, hit.source);
         }
       }
@@ -171,7 +171,7 @@ async function buildAudioProxyResponse(upstream, rangeHeader, sourceTag) {
 
 async function fetchAndVerifyAudio(targetUrl, rangeHeader, userAgent, sourceName) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4500);
+  const timer = setTimeout(() => controller.abort(), 4200);
   try {
     const res = await fetch(targetUrl, {
       signal: controller.signal,
@@ -219,6 +219,7 @@ function buildSourceTasks(videoId, rangeHeader, visitorData) {
   ];
 
   return [
+    resolveInnerTubeAndVerify(videoId, 'VISIONOS', rangeHeader, visitorData),
     resolveInnerTubeAndVerify(videoId, 'ANDROID_VR', rangeHeader, visitorData),
     resolveInnerTubeAndVerify(videoId, 'IOS', rangeHeader, visitorData),
     ...cobaltHosts.map((h) => resolveCobaltAndVerify(h, videoId, rangeHeader)),
@@ -246,9 +247,26 @@ async function raceAllAudioSources(videoId, rangeHeader, visitorData) {
 async function resolveInnerTubeAndVerify(videoId, clientType, rangeHeader, visitorData) {
   const sourceName = `innertube-${clientType}`;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4000);
+  const timer = setTimeout(() => controller.abort(), 3800);
 
   const configs = {
+    VISIONOS: {
+      clientId: '101',
+      clientVersion: '1.02',
+      userAgent:
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+      client: {
+        clientName: 'VISIONOS',
+        clientVersion: '1.02',
+        deviceMake: 'Apple',
+        deviceModel: 'RealityDevice14,1',
+        osName: 'visionOS',
+        osVersion: '1.0',
+        hl: 'en',
+        gl: 'US',
+        ...(visitorData ? { visitorData } : {})
+      }
+    },
     ANDROID_VR: {
       clientId: '28',
       clientVersion: '1.61.48',
@@ -319,13 +337,16 @@ async function resolveInnerTubeAndVerify(videoId, clientType, rangeHeader, visit
     }
 
     const adaptive = data?.streamingData?.adaptiveFormats || [];
+    const progressive = data?.streamingData?.formats || [];
     const m4a = adaptive
       .filter((f) => f.url && f.mimeType?.includes('audio/mp4'))
       .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+    const prog = progressive.filter((f) => f.url && f.mimeType?.includes('video/mp4'));
 
-    if (!m4a[0]?.url) return { ok: false, status: 200, source: sourceName, detail: 'No direct M4A URL' };
+    const candidateUrl = m4a[0]?.url || prog[0]?.url;
+    if (!candidateUrl) return { ok: false, status: 200, source: sourceName, detail: 'No direct M4A URL' };
 
-    return await fetchAndVerifyAudio(m4a[0].url, rangeHeader, cfg.userAgent, sourceName);
+    return await fetchAndVerifyAudio(candidateUrl, rangeHeader, cfg.userAgent, sourceName);
   } catch (err) {
     return { ok: false, status: 0, source: sourceName, detail: err?.message || 'Error' };
   } finally {
@@ -336,7 +357,7 @@ async function resolveInnerTubeAndVerify(videoId, clientType, rangeHeader, visit
 async function resolveCobaltAndVerify(host, videoId, rangeHeader) {
   const sourceName = `cobalt:${new URL(host).hostname}`;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4200);
+  const timer = setTimeout(() => controller.abort(), 4000);
   try {
     const res = await fetch(`${host}/`, {
       method: 'POST',
@@ -368,7 +389,7 @@ async function resolveCobaltAndVerify(host, videoId, rangeHeader) {
 async function resolvePipedAndVerify(host, videoId, rangeHeader) {
   const sourceName = `piped:${new URL(host).hostname}`;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3800);
+  const timer = setTimeout(() => controller.abort(), 3600);
   try {
     const res = await fetch(`${host}/streams/${videoId}`, {
       signal: controller.signal,
@@ -391,34 +412,14 @@ async function resolvePipedAndVerify(host, videoId, rangeHeader) {
 
 async function resolveInvidiousAndVerify(host, videoId, rangeHeader) {
   const sourceName = `invidious:${new URL(host).hostname}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3800);
   try {
     const proxyM4aUrl = `${host}/latest_version?id=${encodeURIComponent(videoId)}&itag=140&local=true`;
-    const directProxyHit = await fetchAndVerifyAudio(proxyM4aUrl, rangeHeader, SAFARI_UA, `${sourceName}-local`);
-    if (directProxyHit?.ok) return directProxyHit;
-
-    const res = await fetch(`${host}/api/v1/videos/${videoId}?fields=adaptiveFormats`, {
-      signal: controller.signal,
-      headers: { 'User-Agent': SAFARI_UA }
-    });
-    if (!res.ok) return { ok: false, status: res.status, source: sourceName, detail: `API HTTP ${res.status}` };
-    const data = await res.json();
-    const m4a = (data.adaptiveFormats || [])
-      .filter((f) => f.url && (f.itag === 140 || f.type?.includes('audio/mp4')))
-      .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
-
-    if (!m4a[0]?.url) return { ok: false, status: 200, source: sourceName, detail: 'No M4A format' };
-    const fullUrl = m4a[0].url.startsWith('/') ? `${host}${m4a[0].url}` : m4a[0].url;
-    return await fetchAndVerifyAudio(fullUrl, rangeHeader, SAFARI_UA, sourceName);
+    return await fetchAndVerifyAudio(proxyM4aUrl, rangeHeader, SAFARI_UA, `${sourceName}-local`);
   } catch (err) {
     return { ok: false, status: 0, source: sourceName, detail: err?.message || 'Error' };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
-// Diagnostic endpoint: /api/yt-debug?id=dQw4w9wgccc
 async function handleYtDebug(request, ctx) {
   const url = new URL(request.url);
   const videoId = (url.searchParams.get('id') || 'dQw4w9wgccc').trim();
