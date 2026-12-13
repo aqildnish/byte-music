@@ -11,7 +11,6 @@
     parseLRC
   } = window.ByteAPI;
 
-  // Tiny 0.1s silent WAV to unlock iOS Safari <audio> synchronously inside user tap gestures
   const SILENT_WAV =
     'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
@@ -49,7 +48,6 @@
   const audio = document.getElementById('audio-player');
   const pipVideo = document.getElementById('pip-video');
 
-  // Keep pipVideo mounted with non-zero dimensions (never display:none) so iOS WebKit PiP activates
   pipVideo.classList.remove('hidden');
   pipVideo.setAttribute('playsinline', '');
   pipVideo.setAttribute('webkit-playsinline', '');
@@ -67,7 +65,7 @@
   });
 
   // ==========================================
-  // 1. iOS AUDIO SESSION API (Background & Lock-Screen Playback)
+  // 1. iOS AUDIO SESSION API
   // ==========================================
   function activateIosPlaybackSession() {
     try {
@@ -207,6 +205,7 @@
         if (!pick) return;
         activateIosPlaybackSession();
         if (audio.paused) {
+          audio.loop = true;
           audio.src = SILENT_WAV;
           audio.play().catch(() => {});
         }
@@ -342,6 +341,53 @@
   // ==========================================
   // 5. PLAYBACK & LOCK-SCREEN MEDIA SESSION
   // ==========================================
+  function playAudioUrlWithTimeout(url, timeoutMs = 4500) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(new Error('Audio stream timed out'));
+        }
+      }, timeoutMs);
+
+      function cleanup() {
+        clearTimeout(timer);
+        audio.removeEventListener('playing', onPlaying);
+        audio.removeEventListener('error', onError);
+      }
+
+      function onPlaying() {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          resolve();
+        }
+      }
+
+      function onError() {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(new Error('Audio element load error'));
+        }
+      }
+
+      audio.loop = false;
+      audio.addEventListener('playing', onPlaying);
+      audio.addEventListener('error', onError);
+      audio.src = url;
+      audio.play().catch((err) => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(err);
+        }
+      });
+    });
+  }
+
   async function playTrackFromList(list, index) {
     activateIosPlaybackSession();
     state.queue = [...list];
@@ -350,6 +396,7 @@
   }
 
   async function startYoutubeFallbackIframe(track, badgeEl) {
+    audio.loop = false;
     audio.pause();
     audio.removeAttribute('src');
     state.activeEngine = 'youtube';
@@ -406,15 +453,14 @@
 
       if (track.isLocal || (track.source === 'saavn' && track.streamUrl)) {
         badgeEl.textContent = track.isLocal ? 'LOSSLESS • LOCAL' : '320KBPS AAC • LOCK-SCREEN';
-        audio.src = track.isLocal ? track.localUrl : track.streamUrl;
-        await audio.play();
+        await playAudioUrlWithTimeout(track.isLocal ? track.localUrl : track.streamUrl, 7000);
       } else {
-        // 1. Unlock iOS <audio> synchronously inside user tap before async M4A resolution
+        // Keep silent loop active inside tap gesture so iOS Safari never revokes audio unlock
         badgeEl.textContent = 'EXTRACTING M4A...';
+        audio.loop = true;
         audio.src = SILENT_WAV;
         await audio.play().catch(() => {});
 
-        // 2. Race iPhone residential IP APIs + Cloudflare Edge Proxy (~1-3s)
         const resolvedUrl = await resolveBestYoutubeAudioUrl(track.id);
         if (attemptId !== state.playAttemptId) return;
 
@@ -422,8 +468,7 @@
           throw new Error('No M4A stream resolved');
         }
 
-        audio.src = resolvedUrl;
-        await audio.play();
+        await playAudioUrlWithTimeout(resolvedUrl, 4500);
         if (attemptId === state.playAttemptId && state.activeEngine === 'audio') {
           badgeEl.textContent = 'YT M4A • LOCK-SCREEN';
         }
@@ -561,12 +606,6 @@
   audio.addEventListener('timeupdate', () => {
     if (state.activeEngine === 'audio' && audio.src !== SILENT_WAV) {
       updateProgressBar(audio.currentTime, audio.duration);
-    }
-  });
-  audio.addEventListener('error', () => {
-    const track = state.queue[state.currentIndex];
-    if (state.activeEngine === 'audio' && track?.source === 'youtube' && audio.src !== SILENT_WAV) {
-      startYoutubeFallbackIframe(track, document.getElementById('audio-badge'));
     }
   });
 
@@ -1310,7 +1349,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js?v=17').catch(() => {});
+    navigator.serviceWorker.register('/sw.js?v=18').catch(() => {});
   }
   initTopPicks();
   renderHomeRecent();
