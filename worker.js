@@ -102,8 +102,7 @@ async function handleResolveAudio(request, env, ctx) {
 
   const origin = url.origin;
   const candidates = [];
-  const saavnQuery = `${title} ${artist}`.trim() || q;
-  const searchQuery = q || `${title} ${artist} official audio`.trim();
+  const baseTitleArtist = `${title} ${artist}`.trim() || q;
 
   // A. Check JioSaavn full-length 320kbps AAC first
   const saavnHosts = [
@@ -114,8 +113,8 @@ async function handleResolveAudio(request, env, ctx) {
   for (const base of saavnHosts) {
     try {
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 4000);
-      const res = await fetch(`${base}/search/songs?query=${encodeURIComponent(saavnQuery)}&limit=5`, {
+      const t = setTimeout(() => ctrl.abort(), 3500);
+      const res = await fetch(`${base}/search/songs?query=${encodeURIComponent(baseTitleArtist)}&limit=5`, {
         signal: ctrl.signal,
         headers: { 'User-Agent': SAFARI_UA }
       });
@@ -138,26 +137,41 @@ async function handleResolveAudio(request, env, ctx) {
     } catch (_) {}
   }
 
-  // B. Use your proven yt-search logic to find full-length track IDs, then feed into /api/yt-stream
-  try {
-    const searchUrl = new URL(`${origin}/api/yt-search`);
-    searchUrl.searchParams.set('q', searchQuery);
-    const ytSearchResp = await handleYtSearch(new Request(searchUrl.toString()), env, ctx);
-    if (ytSearchResp.ok) {
-      const ytJson = await ytSearchResp.json();
-      const validHits = (ytJson.items || []).filter(
-        (v) => v.id && (!v.duration || v.duration >= 50)
-      );
-      for (const hit of validHits.slice(0, 3)) {
-        const streamProxyUrl = `${origin}/api/yt-stream?id=${encodeURIComponent(hit.id)}`;
-        if (!candidates.includes(streamProxyUrl)) {
-          candidates.push(streamProxyUrl);
-        }
+  // B. Search BOTH "Title Artist" (Lyric/MV - bypasses label Art-Track blocks) & "Title Artist official audio"
+  const queries = [...new Set([
+    `${baseTitleArtist} official lyric video`,
+    baseTitleArtist,
+    q || `${baseTitleArtist} official audio`
+  ])];
+
+  const searchResults = await Promise.all(
+    queries.map(async (searchQ) => {
+      try {
+        const searchUrl = new URL(`${origin}/api/yt-search`);
+        searchUrl.searchParams.set('q', searchQ);
+        const resp = await handleYtSearch(new Request(searchUrl.toString()), env, ctx);
+        if (!resp.ok) return [];
+        const json = await resp.json();
+        return (json.items || []).filter((v) => v.id && (!v.duration || v.duration >= 50));
+      } catch (_) {
+        return [];
+      }
+    })
+  );
+
+  // Interleave results so Official Lyric Video / MV and Official Audio are both tried early
+  const seenIds = new Set();
+  for (let i = 0; i < 4; i++) {
+    for (const list of searchResults) {
+      const hit = list[i];
+      if (hit?.id && !seenIds.has(hit.id)) {
+        seenIds.add(hit.id);
+        candidates.push(`${origin}/api/yt-stream?id=${encodeURIComponent(hit.id)}`);
       }
     }
-  } catch (_) {}
+  }
 
-  return new Response(JSON.stringify({ urls: candidates }), {
+  return new Response(JSON.stringify({ urls: candidates.slice(0, 6) }), {
     status: 200,
     headers: corsHeaders
   });
@@ -206,7 +220,7 @@ async function handleYtStream(request, ctx) {
   }
 
   const rangeHeader = request.headers.get('Range') || 'bytes=0-';
-  const cacheKey = new Request(`https://bytemusic-stream-cache.internal/v4/${videoId}`, {
+  const cacheKey = new Request(`https://bytemusic-stream-cache.internal/v5/${videoId}`, {
     method: 'GET'
   });
   const cache = caches.default;
@@ -339,6 +353,7 @@ function buildSourceTasks(videoId, rangeHeader, visitorData) {
   ];
 
   return [
+    resolveInnerTubeAndVerify(videoId, 'TV_EMBED', rangeHeader, visitorData),
     resolveInnerTubeAndVerify(videoId, 'VISIONOS', rangeHeader, visitorData),
     resolveInnerTubeAndVerify(videoId, 'ANDROID_VR', rangeHeader, visitorData),
     resolveInnerTubeAndVerify(videoId, 'IOS', rangeHeader, visitorData),
@@ -370,6 +385,19 @@ async function resolveInnerTubeAndVerify(videoId, clientType, rangeHeader, visit
   const timer = setTimeout(() => controller.abort(), 3800);
 
   const configs = {
+    TV_EMBED: {
+      clientId: '85',
+      clientVersion: '2.0',
+      userAgent:
+        'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/4.0 Chrome/76.0.3809.146 TV Safari/537.36',
+      client: {
+        clientName: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+        clientVersion: '2.0',
+        hl: 'en',
+        gl: 'MY',
+        ...(visitorData ? { visitorData } : {})
+      }
+    },
     VISIONOS: {
       clientId: '101',
       clientVersion: '1.02',
@@ -437,7 +465,12 @@ async function resolveInnerTubeAndVerify(videoId, clientType, rangeHeader, visit
       signal: controller.signal,
       headers,
       body: JSON.stringify({
-        context: { client: cfg.client },
+        context: {
+          client: cfg.client,
+          ...(clientType === 'TV_EMBED'
+            ? { thirdParty: { embedUrl: 'https://www.youtube.com/' } }
+            : {})
+        },
         videoId,
         contentCheckOk: true,
         racyCheckOk: true
