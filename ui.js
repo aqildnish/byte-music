@@ -1,8 +1,8 @@
 (() => {
   const {
     FALLBACK_COVER,
-    fetchTrendingTopPicks,
-    fetchBrowseCategoryCovers,
+    fetchCuratedCategoryCards,
+    fetchChartEntries,
     fetchArtistProfile,
     fetchAlbumTracks,
     searchDualCatalog,
@@ -18,10 +18,12 @@
     previousView: 'home',
     searchFilter: 'all',
     searchResultsData: { official: [], youtube: [] },
-    topPicks: JSON.parse(localStorage.getItem('bytemusic_top_picks_v2') || '[]'),
+    curatedCards: JSON.parse(localStorage.getItem('bytemusic_curated_charts_v1') || '[]'),
     currentArtistData: null,
     currentAlbumTracks: [],
-    actionTargetTrack: null
+    activePlaylistView: null, // { type: 'chart' | 'custom', id, title, subtitle, cover, tracks }
+    actionTargetTrack: null,
+    playlistModalTrack: null
   };
 
   function showToast(msg) {
@@ -37,6 +39,10 @@
     renderHomeRecent();
     renderLibrary();
     renderSheetQueue();
+    if (uiState.activePlaylistView?.type === 'custom') {
+      const updated = pState.playlists.find((p) => p.id === uiState.activePlaylistView.id);
+      if (updated) openCustomPlaylistView(updated);
+    }
   };
 
   function escapeHtml(str) {
@@ -51,7 +57,7 @@
   // 1. NAVIGATION & VIEW ROUTING
   // ==========================================
   function hideAllViews() {
-    ['home', 'search', 'library', 'artist', 'album'].forEach((v) => {
+    ['home', 'library', 'playlist', 'artist', 'album'].forEach((v) => {
       document.getElementById(`view-${v}`).classList.add('hidden');
     });
   }
@@ -71,7 +77,128 @@
   }
 
   // ==========================================
-  // 2. CLICKABLE ARTIST PROFILE & ALBUM VIEWS
+  // 2. CURATED CHART CARDS & PLAYLIST VIEW
+  // ==========================================
+  function renderCuratedCards(cards) {
+    const listEl = document.getElementById('home-picks-list');
+    if (!cards?.length) return;
+    listEl.innerHTML = cards
+      .map(
+        (c, idx) => `
+        <div data-chart-idx="${idx}" class="chart-card relative flex-shrink-0 w-60 h-72 rounded-2xl overflow-hidden bg-gradient-to-br ${c.gradient || 'from-[#fa243c] to-zinc-900'} border border-white/10 flex flex-col justify-between p-4 shadow-xl cursor-pointer active:scale-[0.98] transition">
+          <img src="${c.cover || FALLBACK_COVER}" alt="${escapeHtml(c.title)}" class="absolute inset-0 w-full h-full object-cover" loading="lazy" />
+          <div class="absolute inset-0 bg-gradient-to-t from-black/95 via-black/35 to-black/25"></div>
+
+          <div class="relative z-10 flex items-center justify-between">
+            <span class="px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md text-[10px] font-bold uppercase tracking-widest text-white/95 border border-white/10">${escapeHtml(c.tag)}</span>
+            <button data-chart-play="${idx}" aria-label="Play ${escapeHtml(c.title)}" class="w-9 h-9 rounded-full bg-[#fa243c] text-white flex items-center justify-center shadow-lg active:scale-90 transition">
+              <svg class="w-4 h-4 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            </button>
+          </div>
+
+          <div class="relative z-10 space-y-1">
+            <h3 class="text-xl font-extrabold leading-tight text-white drop-shadow">${escapeHtml(c.title)}</h3>
+            <p class="text-xs text-white/80 line-clamp-1">${escapeHtml(c.featuredTrack || c.subtitle)}</p>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+
+    listEl.querySelectorAll('.chart-card').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('[data-chart-play]')) return;
+        const chart = cards[parseInt(card.dataset.chartIdx, 10)];
+        if (chart) openChartPlaylistView(chart);
+      });
+    });
+
+    listEl.querySelectorAll('[data-chart-play]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const chart = cards[parseInt(btn.dataset.chartPlay, 10)];
+        if (!chart) return;
+        BytePlayer.primeAudioGesture();
+        showToast(`Playing ${chart.title}...`);
+        const tracks = chart.tracks?.length ? chart.tracks : await fetchChartEntries(chart.feedUrl);
+        if (tracks.length) {
+          BytePlayer.playTrackFromList(tracks, 0);
+        } else {
+          showToast('Chart unavailable right now');
+        }
+      });
+    });
+  }
+
+  async function initCuratedCharts(force = false) {
+    if (!force && uiState.curatedCards.length) renderCuratedCards(uiState.curatedCards);
+    const fresh = await fetchCuratedCategoryCards();
+    if (fresh.length) {
+      uiState.curatedCards = fresh;
+      localStorage.setItem('bytemusic_curated_charts_v1', JSON.stringify(fresh));
+      renderCuratedCards(fresh);
+    }
+  }
+
+  async function openChartPlaylistView(chart) {
+    uiState.previousView = 'home';
+    hideAllViews();
+    document.getElementById('view-playlist').classList.remove('hidden');
+    document.getElementById('app-scroll').scrollTop = 0;
+
+    document.getElementById('playlist-badge').textContent = chart.tag || 'Live Chart';
+    document.getElementById('btn-delete-playlist').classList.add('hidden');
+    document.getElementById('playlist-detail-cover').src = chart.cover || FALLBACK_COVER;
+    document.getElementById('playlist-detail-title').textContent = chart.title;
+    document.getElementById('playlist-detail-subtitle').textContent = chart.subtitle;
+
+    const listEl = document.getElementById('playlist-tracks-list');
+    let tracks = chart.tracks || [];
+    if (!tracks.length) {
+      listEl.innerHTML = '<p class="text-xs text-zinc-400 text-center py-8">Loading chart tracks...</p>';
+      tracks = await fetchChartEntries(chart.feedUrl);
+      chart.tracks = tracks;
+    }
+
+    uiState.activePlaylistView = {
+      type: 'chart',
+      id: chart.id,
+      title: chart.title,
+      tracks
+    };
+    renderTrackRows(listEl, tracks);
+  }
+
+  function openCustomPlaylistView(playlist) {
+    uiState.previousView = 'library';
+    hideAllViews();
+    document.getElementById('view-playlist').classList.remove('hidden');
+    document.getElementById('app-scroll').scrollTop = 0;
+
+    const cover = playlist.tracks[0]?.cover || FALLBACK_COVER;
+    document.getElementById('playlist-badge').textContent = 'Custom Playlist';
+    document.getElementById('btn-delete-playlist').classList.remove('hidden');
+    document.getElementById('playlist-detail-cover').src = cover;
+    document.getElementById('playlist-detail-title').textContent = playlist.name;
+    document.getElementById('playlist-detail-subtitle').textContent = `${playlist.tracks.length} song${playlist.tracks.length === 1 ? '' : 's'}`;
+
+    uiState.activePlaylistView = {
+      type: 'custom',
+      id: playlist.id,
+      title: playlist.name,
+      tracks: playlist.tracks
+    };
+
+    const listEl = document.getElementById('playlist-tracks-list');
+    if (!playlist.tracks.length) {
+      listEl.innerHTML = '<p class="text-xs text-zinc-500 text-center py-8">No songs in this playlist yet. Tap ••• on any song to add it here.</p>';
+      return;
+    }
+    renderTrackRows(listEl, playlist.tracks, -1, false, playlist.id);
+  }
+
+  // ==========================================
+  // 3. CLICKABLE ARTIST PROFILE & ALBUM VIEWS
   // ==========================================
   async function openArtistPage(artistName) {
     if (!artistName || artistName === '—' || artistName === 'YouTube') return;
@@ -79,7 +206,7 @@
     document.getElementById('player-sheet').classList.remove('open');
     document.getElementById('track-action-modal').classList.add('hidden');
 
-    const currentVisible = ['home', 'search', 'library', 'album'].find(
+    const currentVisible = ['home', 'library', 'playlist', 'album'].find(
       (v) => !document.getElementById(`view-${v}`).classList.contains('hidden')
     );
     if (currentVisible) uiState.previousView = currentVisible;
@@ -158,7 +285,7 @@
   }
 
   // ==========================================
-  // 3. TRACK ACTION SHEET (•••)
+  // 4. TRACK ACTION & PLAYLIST PICKER MODALS
   // ==========================================
   function openTrackActionModal(track) {
     if (!track) return;
@@ -172,80 +299,51 @@
     document.getElementById('track-action-modal').classList.remove('hidden');
   }
 
-  // ==========================================
-  // 4. DIVERSE TOP PICKS & BROWSE CATEGORIES
-  // ==========================================
-  function renderTopPicks(picks) {
-    const listEl = document.getElementById('home-picks-list');
-    if (!picks?.length) return;
-    listEl.innerHTML = picks
+  function openPlaylistPickerModal(trackToAdd = null) {
+    uiState.playlistModalTrack = trackToAdd;
+    const modal = document.getElementById('playlist-picker-modal');
+    const heading = document.getElementById('playlist-modal-heading');
+    const input = document.getElementById('new-playlist-name-input');
+    const listEl = document.getElementById('playlist-picker-list');
+
+    heading.textContent = trackToAdd ? `Add "${trackToAdd.title}" to...` : 'Create New Playlist';
+    input.value = '';
+    modal.classList.remove('hidden');
+
+    if (!pState.playlists.length) {
+      listEl.innerHTML = '<p class="text-zinc-400 py-4 text-center">No playlists yet. Enter a name above to create one.</p>';
+      return;
+    }
+
+    listEl.innerHTML = pState.playlists
       .map(
-        (p, idx) => `
-        <div class="relative flex-shrink-0 w-64 h-72 rounded-2xl overflow-hidden bg-zinc-900 border border-white/10 flex flex-col justify-between p-4 shadow-xl">
-          <img src="${p.cover}" alt="${escapeHtml(p.title)}" class="absolute inset-0 w-full h-full object-cover" loading="lazy" />
-          <div class="absolute inset-0 bg-gradient-to-t from-black/95 via-black/35 to-black/30"></div>
-
-          <div class="relative z-10 flex items-center justify-between">
-            <span class="px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md text-[10px] font-bold uppercase tracking-widest text-white/95 border border-white/10">${escapeHtml(p.tag)}</span>
-            <button data-pick-play="${idx}" aria-label="Play ${escapeHtml(p.title)}" class="w-9 h-9 rounded-full bg-[#fa243c] text-white flex items-center justify-center shadow-lg active:scale-90 transition">
-              <svg class="w-4 h-4 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-            </button>
+        (pl) => `
+        <button data-pick-pl="${pl.id}" class="pick-pl-row w-full py-2.5 flex items-center justify-between gap-2 text-left active:bg-white/5">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <img src="${pl.tracks[0]?.cover || FALLBACK_COVER}" alt="" class="w-9 h-9 rounded-lg object-cover bg-zinc-800" />
+            <div class="min-w-0">
+              <p class="font-semibold text-white truncate">${escapeHtml(pl.name)}</p>
+              <p class="text-zinc-400">${pl.tracks.length} song${pl.tracks.length === 1 ? '' : 's'}</p>
+            </div>
           </div>
-
-          <div class="relative z-10 space-y-1">
-            <button data-pick-play="${idx}" class="text-left block w-full">
-              <h3 class="text-xl font-extrabold leading-tight line-clamp-2 text-white drop-shadow">${escapeHtml(p.title)}</h3>
-            </button>
-            <button data-artist-name="${escapeHtml(p.artist)}" class="artist-link text-xs font-semibold text-white/85 hover:underline truncate block max-w-full text-left">
-              ${escapeHtml(p.artist)}
-            </button>
-          </div>
-        </div>
+          <span class="text-[#fa243c] font-bold">${trackToAdd ? '+ Add' : 'Open'}</span>
+        </button>
       `
       )
       .join('');
 
-    listEl.querySelectorAll('[data-pick-play]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const pick = picks[parseInt(btn.dataset.pickPlay, 10)];
-        if (!pick) return;
-        BytePlayer.primeAudioGesture();
-        showToast(`Playing ${pick.title}...`);
-        const results = await searchTracks(pick.query, pState.enginePref, pState.ytApiKey);
-        if (results.length) {
-          results[0].cover = pick.cover;
-          results[0].isHdUpgraded = true;
-          BytePlayer.playTrackFromList(results, 0);
+    listEl.querySelectorAll('.pick-pl-row').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const plId = btn.dataset.pickPl;
+        if (uiState.playlistModalTrack) {
+          BytePlayer.addTrackToPlaylist(plId, uiState.playlistModalTrack);
+          modal.classList.add('hidden');
         } else {
-          switchTab('search');
-          document.getElementById('search-input').value = pick.query;
-          handleSearch(pick.query);
+          const found = pState.playlists.find((p) => p.id === plId);
+          modal.classList.add('hidden');
+          if (found) openCustomPlaylistView(found);
         }
       });
-    });
-
-    bindArtistLinks(listEl);
-  }
-
-  async function initTopPicks(force = false) {
-    if (!force && uiState.topPicks.length) renderTopPicks(uiState.topPicks);
-    const fresh = await fetchTrendingTopPicks();
-    if (fresh.length) {
-      uiState.topPicks = fresh;
-      localStorage.setItem('bytemusic_top_picks_v2', JSON.stringify(fresh));
-      renderTopPicks(fresh);
-    }
-  }
-
-  async function initBrowseCategoryCovers() {
-    const covers = await fetchBrowseCategoryCovers();
-    document.querySelectorAll('.cat-card').forEach((card) => {
-      const idx = parseInt(card.dataset.catIdx, 10);
-      const img = card.querySelector('.cat-cover');
-      if (covers[idx] && img) {
-        img.src = covers[idx];
-        img.classList.remove('hidden');
-      }
     });
   }
 
@@ -261,7 +359,7 @@
     });
   }
 
-  function renderTrackRows(container, tracks, activeIdx = -1, isQueueList = false) {
+  function renderTrackRows(container, tracks, activeIdx = -1, isQueueList = false, customPlaylistId = null) {
     if (!tracks.length) {
       container.innerHTML = '<p class="text-xs text-zinc-500 text-center py-8">No songs found.</p>';
       return;
@@ -286,9 +384,13 @@
               ? `<button data-remove-q="${idx}" aria-label="Remove from Queue" class="p-1.5 text-zinc-400 hover:text-rose-400">
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>`
-              : `<button data-more-idx="${idx}" aria-label="Track options" class="p-1.5 text-zinc-400 hover:text-white">
-                  <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
-                </button>`
+              : customPlaylistId
+                ? `<button data-remove-pl="${idx}" aria-label="Remove from Playlist" class="p-1.5 text-zinc-400 hover:text-rose-400">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                  </button>`
+                : `<button data-more-idx="${idx}" aria-label="Track options" class="p-1.5 text-zinc-400 hover:text-white">
+                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+                  </button>`
           }
         </div>
       `
@@ -313,6 +415,13 @@
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         BytePlayer.removeFromQueue(parseInt(btn.dataset.removeQ, 10));
+      });
+    });
+
+    container.querySelectorAll('[data-remove-pl]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        BytePlayer.removeTrackFromPlaylist(customPlaylistId, parseInt(btn.dataset.removePl, 10));
       });
     });
 
@@ -364,6 +473,58 @@
     bindArtistLinks(container);
   }
 
+  function renderLibraryPlaylists() {
+    const grid = document.getElementById('library-playlists-grid');
+    document.getElementById('playlist-total-count').textContent = `${pState.playlists.length} playlist${pState.playlists.length === 1 ? '' : 's'}`;
+
+    if (!pState.playlists.length) {
+      grid.innerHTML = `
+        <button id="btn-empty-create-pl" class="col-span-2 p-5 rounded-2xl bg-zinc-900/70 border border-dashed border-white/15 text-center space-y-1 active:bg-zinc-900 transition">
+          <p class="text-sm font-bold text-white">+ Create Your First Playlist</p>
+          <p class="text-xs text-zinc-400">Organize your favorite songs into custom mixes</p>
+        </button>
+      `;
+      document.getElementById('btn-empty-create-pl')?.addEventListener('click', () => openPlaylistPickerModal(null));
+      return;
+    }
+
+    grid.innerHTML = pState.playlists
+      .map(
+        (pl, idx) => `
+        <div data-pl-idx="${idx}" class="custom-pl-card space-y-1.5 cursor-pointer active:opacity-80 transition">
+          <div class="relative aspect-square w-full rounded-xl overflow-hidden bg-gradient-to-br from-[#fa243c]/40 to-zinc-900 border border-white/10 shadow-md">
+            <img src="${pl.tracks[0]?.cover || FALLBACK_COVER}" alt="" class="w-full h-full object-cover" loading="lazy" />
+            <button data-pl-play="${idx}" aria-label="Play ${escapeHtml(pl.name)}" class="absolute bottom-2 right-2 w-8 h-8 rounded-full bg-[#fa243c] text-white flex items-center justify-center shadow-lg">
+              <svg class="w-3.5 h-3.5 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            </button>
+          </div>
+          <div>
+            <p class="text-[13px] font-bold text-white truncate leading-tight">${escapeHtml(pl.name)}</p>
+            <p class="text-[11px] text-zinc-400 truncate mt-0.5">${pl.tracks.length} song${pl.tracks.length === 1 ? '' : 's'}</p>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+
+    grid.querySelectorAll('.custom-pl-card').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('[data-pl-play]')) return;
+        const pl = pState.playlists[parseInt(card.dataset.plIdx, 10)];
+        if (pl) openCustomPlaylistView(pl);
+      });
+    });
+
+    grid.querySelectorAll('[data-pl-play]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const pl = pState.playlists[parseInt(btn.dataset.plPlay, 10)];
+        if (pl?.tracks?.length) BytePlayer.playTrackFromList(pl.tracks, 0);
+        else showToast('This playlist has no songs yet');
+      });
+    });
+  }
+
   function updateFilterPillsUI() {
     document.querySelectorAll('.filter-pill').forEach((btn) => {
       const active = btn.dataset.filter === uiState.searchFilter;
@@ -410,8 +571,8 @@
       html += `
         <div class="space-y-1">
           <div class="flex items-center justify-between">
-            <h2 class="text-base font-bold tracking-tight text-white">YouTube Audio — Live &amp; Covers</h2>
-            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-zinc-300">STUDIO MATCH / VIDEO</span>
+            <h2 class="text-base font-bold tracking-tight text-white">YouTube Audio</h2>
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-zinc-300">SCREEN ON</span>
           </div>
           <div id="search-sec-youtube" class="divide-y divide-white/10"></div>
         </div>
@@ -427,7 +588,8 @@
   async function handleSearch(query) {
     const statusEl = document.getElementById('search-status');
     const resultsEl = document.getElementById('search-results');
-    const browseEl = document.getElementById('browse-categories');
+    const defaultContent = document.getElementById('home-default-content');
+    const searchPanel = document.getElementById('home-search-panel');
     const pillsEl = document.getElementById('search-filter-pills');
     const cancelBtn = document.getElementById('btn-search-cancel');
 
@@ -436,12 +598,14 @@
       resultsEl.innerHTML = '';
       statusEl.classList.add('hidden');
       pillsEl.classList.add('hidden');
-      browseEl.classList.remove('hidden');
+      searchPanel.classList.add('hidden');
+      defaultContent.classList.remove('hidden');
       cancelBtn.classList.add('hidden');
       return;
     }
 
-    browseEl.classList.add('hidden');
+    defaultContent.classList.add('hidden');
+    searchPanel.classList.remove('hidden');
     cancelBtn.classList.remove('hidden');
     pillsEl.classList.remove('hidden');
     updateFilterPillsUI();
@@ -476,6 +640,7 @@
     document.getElementById('liked-count').textContent = pState.liked.length;
     document.getElementById('queue-count').textContent = pState.queue.length;
     document.getElementById('btn-play-all-liked').classList.toggle('hidden', pState.liked.length === 0);
+    renderLibraryPlaylists();
     renderSquareGrid(document.getElementById('library-grid'), pState.liked);
   }
 
@@ -489,15 +654,6 @@
   // ==========================================
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-  });
-
-  document.querySelectorAll('.cat-card').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const q = btn.dataset.q;
-      switchTab('search');
-      document.getElementById('search-input').value = q;
-      handleSearch(q);
-    });
   });
 
   document.querySelectorAll('.filter-pill').forEach((btn) => {
@@ -519,7 +675,27 @@
     handleSearch('');
   });
 
-  // Artist & Album navigation
+  // Playlist Detail View Controls
+  document.getElementById('btn-playlist-back').addEventListener('click', () => {
+    uiState.activePlaylistView = null;
+    switchTab(uiState.previousView);
+  });
+  document.getElementById('btn-playlist-play-all').addEventListener('click', () => {
+    if (uiState.activePlaylistView?.tracks?.length) {
+      BytePlayer.playTrackFromList(uiState.activePlaylistView.tracks, 0);
+    } else {
+      showToast('No tracks to play');
+    }
+  });
+  document.getElementById('btn-delete-playlist').addEventListener('click', () => {
+    if (uiState.activePlaylistView?.type === 'custom') {
+      BytePlayer.deletePlaylist(uiState.activePlaylistView.id);
+      uiState.activePlaylistView = null;
+      switchTab('library');
+    }
+  });
+
+  // Artist & Album Navigation
   document.getElementById('btn-artist-back').addEventListener('click', () => switchTab(uiState.previousView));
   document.getElementById('btn-artist-play-all').addEventListener('click', () => {
     if (uiState.currentArtistData?.topSongs?.length) {
@@ -543,7 +719,6 @@
     }
   });
 
-  // Clickable artist names in Now Playing sheet
   document.getElementById('sheet-artist').addEventListener('click', (e) => {
     openArtistPage(e.currentTarget.textContent);
   });
@@ -551,7 +726,22 @@
     openArtistPage(e.currentTarget.textContent);
   });
 
-  // Library rows
+  // Library & Playlist Creation
+  document.getElementById('btn-new-playlist').addEventListener('click', () => openPlaylistPickerModal(null));
+  document.getElementById('btn-create-playlist-confirm').addEventListener('click', () => {
+    const nameInput = document.getElementById('new-playlist-name-input');
+    const created = BytePlayer.createPlaylist(nameInput.value, uiState.playlistModalTrack);
+    if (created) {
+      document.getElementById('playlist-picker-modal').classList.add('hidden');
+      if (!uiState.playlistModalTrack) openCustomPlaylistView(created);
+    } else {
+      showToast('Enter a playlist name');
+    }
+  });
+  document.getElementById('btn-close-playlist-picker').addEventListener('click', () => {
+    document.getElementById('playlist-picker-modal').classList.add('hidden');
+  });
+
   document.getElementById('lib-row-liked').addEventListener('click', () => {
     if (pState.liked.length) BytePlayer.playTrackFromList(pState.liked, 0);
     else showToast('Tap the heart on any song to favorite it');
@@ -569,7 +759,7 @@
     renderSheetQueue();
   });
 
-  // Track Action Sheet (•••) buttons
+  // Track Action Sheet (•••)
   document.getElementById('sheet-more').addEventListener('click', () => {
     openTrackActionModal(BytePlayer.getCurrentTrack());
   });
@@ -580,6 +770,11 @@
   document.getElementById('action-add-queue').addEventListener('click', () => {
     BytePlayer.addToQueue(uiState.actionTargetTrack);
     document.getElementById('track-action-modal').classList.add('hidden');
+  });
+  document.getElementById('action-add-playlist').addEventListener('click', () => {
+    const track = uiState.actionTargetTrack;
+    document.getElementById('track-action-modal').classList.add('hidden');
+    if (track) openPlaylistPickerModal(track);
   });
   document.getElementById('action-toggle-fav').addEventListener('click', () => {
     BytePlayer.toggleFavorite(uiState.actionTargetTrack);
@@ -594,7 +789,7 @@
     document.getElementById('track-action-modal').classList.add('hidden');
   });
 
-  // Mini-player & Now Playing Sheet controls
+  // Mini-player & Now Playing Sheet
   const sheet = document.getElementById('player-sheet');
   document.getElementById('mini-tap-area').addEventListener('click', () => {
     sheet.classList.add('open');
@@ -631,14 +826,9 @@
   });
 
   document.getElementById('btn-pip').addEventListener('click', BytePlayer.toggleFloatingPiP);
+  document.getElementById('btn-visual-art').addEventListener('click', () => BytePlayer.setYtVisualMode('art'));
+  document.getElementById('btn-visual-video').addEventListener('click', () => BytePlayer.setYtVisualMode('video'));
 
-  document.getElementById('btn-visual-art').addEventListener('click', () => {
-    BytePlayer.setYtVisualMode('art');
-  });
-  document.getElementById('btn-visual-video').addEventListener('click', () => {
-    BytePlayer.setYtVisualMode('video');
-  });
-  
   document.getElementById('seek-slider').addEventListener('input', (e) => {
     BytePlayer.seekToPercent(parseFloat(e.target.value));
   });
@@ -654,7 +844,6 @@
     renderSheetQueue();
   });
 
-  // Lyrics timing & manual matcher
   document.getElementById('btn-offset-minus').addEventListener('click', () => {
     ByteLyrics.adjustOffset(BytePlayer.getCurrentTrack(), -0.5, BytePlayer.getCurrentTime());
   });
@@ -671,7 +860,6 @@
     document.getElementById('lyrics-picker-modal').classList.add('hidden');
   });
 
-  // Shuffle, Repeat & Clear Queue
   document.getElementById('btn-shuffle').addEventListener('click', (e) => {
     pState.shuffle = !pState.shuffle;
     e.currentTarget.classList.toggle('bg-[#fa243c]', pState.shuffle);
@@ -692,23 +880,21 @@
     BytePlayer.clearUpcomingQueue();
   });
 
-  // Home refresh & clear recent
   document.getElementById('btn-refresh-picks').addEventListener('click', () => {
     showToast('Refreshing charts...');
-    initTopPicks(true);
+    initCuratedCharts(true);
   });
   document.getElementById('btn-clear-recent').addEventListener('click', () => {
     BytePlayer.clearRecent();
     showToast('Recently played cleared');
   });
 
-  // About Modal (Developed by Aqil Danish)
+  // About & Settings Modals
   const aboutModal = document.getElementById('about-modal');
   document.getElementById('btn-about').addEventListener('click', () => aboutModal.classList.remove('hidden'));
   document.getElementById('home-dev-banner').addEventListener('click', () => aboutModal.classList.remove('hidden'));
   document.getElementById('btn-close-about').addEventListener('click', () => aboutModal.classList.add('hidden'));
 
-  // Settings Modal & Cache Reset
   const settingsModal = document.getElementById('settings-modal');
   document.getElementById('btn-settings').addEventListener('click', () => {
     document.getElementById('engine-pref-select').value = pState.enginePref;
@@ -738,13 +924,11 @@
     window.location.href = window.location.pathname + '?v=' + Date.now();
   });
 
-  // Register Service Worker & Boot
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=19').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=21').catch(() => {});
   }
 
   renderHomeRecent();
   renderLibrary();
-  initTopPicks();
-  initBrowseCategoryCovers();
+  initCuratedCharts();
 })();
