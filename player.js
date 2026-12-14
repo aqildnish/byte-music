@@ -385,125 +385,22 @@ window.BytePlayer = (() => {
     const primaryArtist = artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
     const query = `${cleanTitle || title} ${primaryArtist} official audio`.trim();
 
-    // 1. Race JioSaavn 320kbps AAC + PencariMovie Telegram Music Bridge + Live Piped List
-    const [saavnDirect, pencariDirect, pipedHosts] = await Promise.all([
-      resolveDirectAudioStream(title, artist),
-      resolvePencariMusicStream(cleanTitle || title, primaryArtist),
-      getLivePipedInstances()
+    const [workerRes, saavnDirect] = await Promise.all([
+      fetchJsonFast(
+        `/api/resolve-audio?title=${encodeURIComponent(cleanTitle || title)}&artist=${encodeURIComponent(primaryArtist)}&q=${encodeURIComponent(query)}`,
+        9000
+      ),
+      resolveDirectAudioStream(title, artist)
     ]);
 
-    if (saavnDirect) urls.push(saavnDirect);
-    if (pencariDirect && !urls.includes(pencariDirect)) urls.push(pencariDirect);
-
-    // 2. Find full-length track ID (> 60s) via live Piped, Invidious, or your /api/yt-search endpoint
-    let matchedId = null;
-
-    const pipedSearches = await Promise.all(
-      pipedHosts.slice(0, 4).map((host) =>
-        fetchJsonFast(`${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`, 4200)
-      )
-    );
-
-    for (const data of pipedSearches) {
-      const hit = (data?.items || []).find(
-        (i) => i.url?.includes('v=') && (!i.duration || i.duration >= 60)
-      );
-      if (hit) {
-        matchedId = hit.url.split('v=')[1]?.split('&')[0];
-        if (matchedId) break;
-      }
+    if (Array.isArray(workerRes?.urls)) {
+      workerRes.urls.forEach((u) => {
+        if (u && !urls.includes(u)) urls.push(u);
+      });
     }
 
-    if (!matchedId) {
-      const invSearches = await Promise.all(
-        INVIDIOUS_INSTANCES.map((host) =>
-          fetchJsonFast(`${host}/api/v1/search?q=${encodeURIComponent(query)}&type=video`, 4200)
-        )
-      );
-      for (const list of invSearches) {
-        const hit = Array.isArray(list)
-          ? list.find((v) => v.videoId && (!v.lengthSeconds || v.lengthSeconds >= 60))
-          : null;
-        if (hit?.videoId) {
-          matchedId = hit.videoId;
-          break;
-        }
-      }
-    }
-
-    // Also check your own /api/yt-search metadata endpoint if Piped/Invidious search was rate-limited
-    if (!matchedId) {
-      const keyParam = state.ytApiKey ? `&key=${encodeURIComponent(state.ytApiKey)}` : '';
-      const ytMeta = await fetchJsonFast(`/api/yt-search?q=${encodeURIComponent(query)}${keyParam}`, 4500);
-      const hit = (ytMeta?.items || []).find((v) => v.id && (!v.duration || v.duration >= 60));
-      if (hit?.id) matchedId = hit.id;
-    }
-
-    if (matchedId) {
-      // 3. Race Cobalt full-audio stream + Piped proxied audio streams + Invidious proxied audio streams
-      const [cobaltUrl, ...streamResponses] = await Promise.all([
-        resolveCobaltAudioUrl(matchedId),
-        ...pipedHosts.map((host) =>
-          fetchJsonFast(`${host}/streams/${encodeURIComponent(matchedId)}`, 4800).then((data) => ({
-            host,
-            data
-          }))
-        )
-      ]);
-
-      if (cobaltUrl && !urls.includes(cobaltUrl)) {
-        urls.push(cobaltUrl);
-      }
-
-      for (const { data: stData } of streamResponses) {
-        const streams = (stData?.audioStreams || []).filter((s) => s.url);
-        if (!streams.length) continue;
-
-        // Prefer Piped-proxied URLs (proxyUrl / non-googlevideo IP-locked links) + MP4/M4A for iOS Safari
-        const sorted = streams.sort((a, b) => {
-          const aProxied = !a.url.includes('googlevideo.com') ? 1 : 0;
-          const bProxied = !b.url.includes('googlevideo.com') ? 1 : 0;
-          if (bProxied !== aProxied) return bProxied - aProxied;
-          const aMp4 = (a.mimeType || '').includes('mp4') ? 1 : 0;
-          const bMp4 = (b.mimeType || '').includes('mp4') ? 1 : 0;
-          if (bMp4 !== aMp4) return bMp4 - aMp4;
-          return (b.bitrate || 0) - (a.bitrate || 0);
-        });
-
-        sorted.forEach((s) => {
-          if (s.url && !urls.includes(s.url)) urls.push(s.url);
-        });
-        if (urls.length >= 5) break;
-      }
-
-      // 4. Invidious proxied audio fallback (`local=true` routes through Invidious so Malaysia IP never gets 403)
-      if (!urls.length) {
-        const invVideos = await Promise.all(
-          INVIDIOUS_INSTANCES.map((host) =>
-            fetchJsonFast(`${host}/api/v1/videos/${encodeURIComponent(matchedId)}`, 4800).then((data) => ({
-              host,
-              data
-            }))
-          )
-        );
-        for (const { host, data: vData } of invVideos) {
-          const formats = (vData?.adaptiveFormats || []).filter(
-            (f) => f.url && (f.type || '').startsWith('audio/')
-          );
-          if (!formats.length) continue;
-
-          const best =
-            formats.find((f) => (f.type || '').includes('mp4')) || formats[0];
-          if (best?.itag) {
-            const proxiedUrl = `${host}/latest_version?id=${encodeURIComponent(matchedId)}&itag=${encodeURIComponent(best.itag)}&local=true`;
-            if (!urls.includes(proxiedUrl)) urls.push(proxiedUrl);
-          }
-          if (best?.url && !urls.includes(best.url)) {
-            urls.push(best.url);
-          }
-          if (urls.length >= 3) break;
-        }
-      }
+    if (saavnDirect && !urls.includes(saavnDirect)) {
+      urls.push(saavnDirect);
     }
 
     return urls;
