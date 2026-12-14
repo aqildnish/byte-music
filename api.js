@@ -34,6 +34,57 @@ window.ByteAPI = (() => {
 
   const YT_CACHE_KEY = 'bytemusic_yt_search_cache_v1';
 
+  const CURATED_CHARTS = [
+    {
+      id: 'chart-malaysia',
+      title: 'Malaysia Top 25',
+      subtitle: 'Most played tracks across Malaysia right now',
+      tag: 'Malaysia Top',
+      gradient: 'from-amber-500 to-red-800',
+      feedUrl: 'https://itunes.apple.com/my/rss/topsongs/limit=25/json'
+    },
+    {
+      id: 'chart-global',
+      title: 'Global Hits 25',
+      subtitle: 'Worldwide chart-toppers and viral singles',
+      tag: 'Global Top',
+      gradient: 'from-[#fa243c] to-rose-950',
+      feedUrl: 'https://itunes.apple.com/us/rss/topsongs/limit=25/json'
+    },
+    {
+      id: 'chart-kpop',
+      title: 'K-Pop Essentials',
+      subtitle: 'Trending Korean pop & idol releases',
+      tag: 'K-Pop',
+      gradient: 'from-fuchsia-600 to-purple-950',
+      feedUrl: 'https://itunes.apple.com/us/rss/topsongs/limit=25/genre=51/json'
+    },
+    {
+      id: 'chart-pop',
+      title: 'Billboard Pop',
+      subtitle: 'Today’s biggest mainstream pop anthems',
+      tag: 'Pop Hits',
+      gradient: 'from-sky-500 to-indigo-950',
+      feedUrl: 'https://itunes.apple.com/gb/rss/topsongs/limit=25/genre=14/json'
+    },
+    {
+      id: 'chart-rnb',
+      title: 'R&B / Soul Chill',
+      subtitle: 'Smooth vocals, late-night R&B & soul',
+      tag: 'R&B / Soul',
+      gradient: 'from-emerald-500 to-teal-950',
+      feedUrl: 'https://itunes.apple.com/us/rss/topsongs/limit=25/genre=15/json'
+    },
+    {
+      id: 'chart-jpop',
+      title: 'J-Pop & Anime',
+      subtitle: 'Top Japanese chart hits and anime themes',
+      tag: 'J-Pop',
+      gradient: 'from-orange-500 to-zinc-900',
+      feedUrl: 'https://itunes.apple.com/jp/rss/topsongs/limit=25/genre=27/json'
+    }
+  ];
+
   function toHttps(url) {
     if (!url || typeof url !== 'string') return '';
     return url.replace(/^http:\/\//i, 'https://');
@@ -61,9 +112,6 @@ window.ByteAPI = (() => {
     }
   }
 
-  // ==========================================
-  // 1. HD ARTWORK UPGRADER (1200x1200 iTunes)
-  // ==========================================
   async function fetchHdArtwork(title, artist, fallbackUrl) {
     try {
       const cleanTitle = title.replace(/\(.*?\)|\[.*?\]|\|.*/g, '').trim();
@@ -80,93 +128,56 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 2. DIVERSE LIVE TOP PICKS (Malaysia, Global, K-Pop, Pop, Billboard, R&B)
+  // 1. CURATED CHART CARDS & LIVE PLAYLIST TRACKS
   // ==========================================
-  async function fetchTrendingTopPicks() {
-    const chartFeeds = [
-      { url: 'https://itunes.apple.com/my/rss/topsongs/limit=5/json', tag: 'Malaysia Top' },
-      { url: 'https://itunes.apple.com/us/rss/topsongs/limit=5/json', tag: 'Billboard Hot 100' },
-      { url: 'https://itunes.apple.com/us/rss/topsongs/limit=5/genre=51/json', tag: 'Trending K-Pop' },
-      { url: 'https://itunes.apple.com/gb/rss/topsongs/limit=5/genre=14/json', tag: 'Global Pop' },
-      { url: 'https://itunes.apple.com/us/rss/topsongs/limit=4/genre=15/json', tag: 'R&B / Soul' },
-      { url: 'https://itunes.apple.com/jp/rss/topsongs/limit=4/genre=27/json', tag: 'J-Pop Hit' }
-    ];
+  async function fetchChartEntries(feedUrl) {
+    const res = await fetchWithTimeout(feedUrl, {}, 7000);
+    if (!res.ok) return [];
+    const data = await res.json();
+    const entries = data?.feed?.entry || [];
+    return entries.map((entry, idx) => {
+      const title = entry['im:name']?.label || 'Chart Hit';
+      const artist = entry['im:artist']?.label || 'Artist';
+      const imgs = entry['im:image'] || [];
+      const rawImg = imgs[imgs.length - 1]?.label || '';
+      const rawId = entry.id?.attributes?.['im:id'] || `${idx}-${title}`;
+      return {
+        id: `chart-song-${rawId}`,
+        source: 'itunes-meta',
+        title,
+        artist,
+        cover: upgradeItunesArt(rawImg),
+        duration: 0
+      };
+    });
+  }
 
+  async function fetchCuratedCategoryCards() {
     const settled = await Promise.allSettled(
-      chartFeeds.map(async (feed) => {
-        const res = await fetchWithTimeout(feed.url, {}, 6500);
-        if (!res.ok) return [];
-        const data = await res.json();
-        const entries = data?.feed?.entry || [];
-        return entries.map((entry) => {
-          const title = entry['im:name']?.label || 'Top Hit';
-          const artist = entry['im:artist']?.label || 'Artist';
-          const imgs = entry['im:image'] || [];
-          const rawImg = imgs[imgs.length - 1]?.label || '';
-          return {
-            title,
-            artist,
-            tag: feed.tag,
-            cover: upgradeItunesArt(rawImg),
-            query: `${title} ${artist}`
-          };
-        });
+      CURATED_CHARTS.map(async (chart) => {
+        const tracks = await fetchChartEntries(chart.feedUrl);
+        return {
+          ...chart,
+          cover: tracks[0]?.cover || FALLBACK_COVER,
+          featuredTrack: tracks[0] ? `${tracks[0].title} • ${tracks[0].artist}` : chart.subtitle,
+          tracks
+        };
       })
     );
 
-    const buckets = settled
-      .filter((r) => r.status === 'fulfilled' && r.value.length)
-      .map((r) => r.value);
-
-    // Interleave across genres so Top Picks rotates diverse niches cleanly
-    const mixed = [];
-    const seen = new Set();
-    for (let round = 0; round < 3; round++) {
-      for (const bucket of buckets) {
-        const item = bucket[round];
-        if (!item) continue;
-        const key = `${item.title.toLowerCase()}-${item.artist.toLowerCase()}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        mixed.push(item);
-      }
-    }
-
-    return mixed.slice(0, 12);
+    return settled.map((res, idx) => {
+      if (res.status === 'fulfilled') return res.value;
+      return {
+        ...CURATED_CHARTS[idx],
+        cover: FALLBACK_COVER,
+        featuredTrack: CURATED_CHARTS[idx].subtitle,
+        tracks: []
+      };
+    });
   }
 
   // ==========================================
-  // 3. LIVE BROWSE CATEGORY COVERS
-  // ==========================================
-  async function fetchBrowseCategoryCovers() {
-    const queries = [
-      'Die With A Smile Lady Gaga',
-      'Siti Nurhaliza',
-      'APT ROSE Bruno Mars',
-      'Sabrina Carpenter Espresso',
-      'SZA Snooze',
-      'Coldplay Yellow Live'
-    ];
-
-    const results = await Promise.allSettled(
-      queries.map(async (q) => {
-        const res = await fetchWithTimeout(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=1`,
-          {},
-          6000
-        );
-        if (!res.ok) return '';
-        const data = await res.json();
-        const raw = data.results?.[0]?.artworkUrl100 || '';
-        return raw ? toHttps(raw).replace(/\/\d+x\d+bb\./, '/600x600bb.') : '';
-      })
-    );
-
-    return results.map((r) => (r.status === 'fulfilled' ? r.value : ''));
-  }
-
-  // ==========================================
-  // 4. ARTIST PROFILE & ALBUM DISCOGRAPHY LOOKUP
+  // 2. ARTIST PROFILE & ALBUM DISCOGRAPHY
   // ==========================================
   async function fetchArtistProfile(artistName) {
     const primaryArtist = artistName
@@ -258,7 +269,7 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 5. OFFICIAL MUSIC ENGINE (320KBPS AAC)
+  // 3. OFFICIAL MUSIC ENGINE (320KBPS AAC)
   // ==========================================
   function pickSaavnStream(downloadUrls) {
     if (!Array.isArray(downloadUrls) || !downloadUrls.length) return '';
@@ -350,7 +361,7 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 6. YOUTUBE SEARCH ENGINE
+  // 4. YOUTUBE SEARCH ENGINE
   // ==========================================
   function getCachedYtSearch(qKey) {
     try {
@@ -391,7 +402,7 @@ window.ByteAPI = (() => {
         tracks = (data.items || []).map((v) => ({
           id: v.id,
           source: 'youtube',
-          title: v.title || 'YouTube Performance',
+          title: v.title || 'YouTube Audio',
           artist: v.artist || 'YouTube',
           cover: toHttps(v.cover) || FALLBACK_COVER,
           duration: Number(v.duration || 0)
@@ -413,7 +424,7 @@ window.ByteAPI = (() => {
             .map((v) => ({
               id: v.id.videoId,
               source: 'youtube',
-              title: decodeHtml(v.snippet?.title || 'YouTube Performance'),
+              title: decodeHtml(v.snippet?.title || 'YouTube Audio'),
               artist: decodeHtml(v.snippet?.channelTitle || 'YouTube'),
               cover: toHttps(v.snippet?.thumbnails?.high?.url || v.snippet?.thumbnails?.medium?.url) || FALLBACK_COVER,
               duration: 0
@@ -435,7 +446,7 @@ window.ByteAPI = (() => {
               return {
                 id: vid,
                 source: 'youtube',
-                title: i.title || 'YouTube Performance',
+                title: i.title || 'YouTube Audio',
                 artist: i.uploaderName || 'YouTube',
                 cover: toHttps(i.thumbnail) || FALLBACK_COVER,
                 duration: Number(i.duration || 0)
@@ -473,7 +484,7 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 7. SYNCED LYRICS (LRCLIB)
+  // 5. SYNCED LYRICS (LRCLIB)
   // ==========================================
   function parseLRC(lrcText) {
     if (!lrcText) return [];
@@ -551,8 +562,8 @@ window.ByteAPI = (() => {
   return {
     FALLBACK_COVER,
     fetchHdArtwork,
-    fetchTrendingTopPicks,
-    fetchBrowseCategoryCovers,
+    fetchCuratedCategoryCards,
+    fetchChartEntries,
     fetchArtistProfile,
     fetchAlbumTracks,
     searchOfficialTracks,
