@@ -15,10 +15,9 @@ window.ByteAPI = (() => {
       </svg>`
     );
 
-  const SAAVN_ENDPOINTS = [
-    'https://saavn.sumit.co/api/search/songs',
-    'https://jiosaavn-api-privatecvc2.vercel.app/search/songs',
-    'https://saavn-api-sigma.vercel.app/api/search/songs'
+  const SAAVN_BASES = [
+    'https://saavn.sumit.co/api',
+    'https://saavn-api-sigma.vercel.app/api'
   ];
 
   const AUDIUS_HOSTS = [
@@ -270,7 +269,7 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 3. OFFICIAL MUSIC ENGINE (RELEVANCE RANKED + NO INSTRUMENTAL COVERS)
+  // 3. OFFICIAL MUSIC ENGINE (ARTIST + SONG ENDPOINTS + STRICT RANKING)
   // ==========================================
   const JUNK_VERSION_REGEX =
     /\b(instrumental|karaoke|ringtone|8d audio|slowed|reverb|nightcore|sped up|backing track|tribute to|originally performed|made famous by|cover version|piano version|guitar version|music box|lullaby)\b/i;
@@ -292,34 +291,38 @@ window.ByteAPI = (() => {
 
     if (!qNorm) return 0;
 
-    // Heavily penalize karaoke / instrumental / tribute tracks unless explicitly requested
     const userWantsJunk = JUNK_VERSION_REGEX.test(rawQuery);
     if (!userWantsJunk && (JUNK_VERSION_REGEX.test(track.title) || JUNK_VERSION_REGEX.test(track.artist))) {
       return -100;
     }
 
-    let score = 0;
-    if (tNorm === qNorm) score += 120;
-    else if (tNorm.startsWith(qNorm)) score += 85;
-    else if (tNorm.includes(qNorm)) score += 65;
+    let score = track.isArtistTopHit ? 50 : 0;
+
+    // Exact or strong artist match (crucial when searching "justin bieber")
+    if (aNorm === qNorm) score += 130;
+    else if (aNorm.includes(qNorm)) score += 95;
+
+    // Exact or strong title match
+    if (tNorm === qNorm) score += 130;
+    else if (tNorm.startsWith(qNorm)) score += 90;
+    else if (tNorm.includes(qNorm)) score += 70;
 
     const qTokens = qNorm.split(' ').filter((w) => w.length > 1);
     let matchedTokens = 0;
     for (const tok of qTokens) {
       if (tNorm.includes(tok)) {
-        score += 18;
+        score += 20;
         matchedTokens++;
       } else if (aNorm.includes(tok)) {
-        score += 12;
+        score += 18;
         matchedTokens++;
       }
     }
 
     if (qTokens.length > 0 && matchedTokens === qTokens.length) {
-      score += 40;
+      score += 45;
     }
 
-    // Penalize unrelated tracks with zero token overlap
     if (qTokens.length > 0 && matchedTokens === 0 && !combined.includes(qNorm)) {
       score -= 80;
     }
@@ -345,34 +348,75 @@ window.ByteAPI = (() => {
     return toHttps(best?.url || best?.link || '') || FALLBACK_COVER;
   }
 
-  async function searchSaavn(query) {
-    for (const base of SAAVN_ENDPOINTS) {
+  function mapSaavnSongItem(item, isArtistTopHit = false) {
+    const streamUrl = pickSaavnStream(item.downloadUrl);
+    if (!streamUrl) return null;
+    const artistStr =
+      item.artists?.primary?.map((a) => a.name).join(', ') ||
+      item.primaryArtists ||
+      'Unknown Artist';
+    return {
+      id: `saavn-${item.id}`,
+      source: 'saavn',
+      title: decodeHtml(item.name || item.title || 'Unknown Title'),
+      artist: decodeHtml(artistStr),
+      cover: pickSaavnImage(item.image),
+      duration: Number(item.duration || 0),
+      streamUrl,
+      isArtistTopHit
+    };
+  }
+
+  // Fetches official top songs directly from the matched Artist ID (fixes artist searches like "Justin Bieber")
+  async function searchSaavnArtistSongs(query) {
+    const qNorm = normalizeText(query);
+    if (!qNorm) return [];
+
+    for (const base of SAAVN_BASES) {
       try {
-        const res = await fetchWithTimeout(`${base}?query=${encodeURIComponent(query)}&page=0&limit=15`, {}, 7000);
+        const artistRes = await fetchWithTimeout(
+          `${base}/search/artists?query=${encodeURIComponent(query)}&page=0&limit=5`,
+          {},
+          5500
+        );
+        if (!artistRes.ok) continue;
+        const artistJson = await artistRes.json();
+        const artists = artistJson?.data?.results || [];
+        const matchedArtist = artists.find((a) => {
+          const aName = normalizeText(a.name);
+          return aName === qNorm || aName.includes(qNorm) || qNorm.includes(aName);
+        });
+
+        if (!matchedArtist?.id) continue;
+
+        const songsRes = await fetchWithTimeout(
+          `${base}/artists/${encodeURIComponent(matchedArtist.id)}/songs?page=0&sortBy=popularity&sortOrder=desc`,
+          {},
+          6500
+        );
+        if (!songsRes.ok) continue;
+        const songsJson = await songsRes.json();
+        const songs = songsJson?.data?.songs || songsJson?.data?.results || [];
+        const mapped = songs.map((s) => mapSaavnSongItem(s, true)).filter(Boolean);
+        if (mapped.length) return mapped;
+      } catch (_) {}
+    }
+    return [];
+  }
+
+  async function searchSaavnSongs(query) {
+    for (const base of SAAVN_BASES) {
+      try {
+        const res = await fetchWithTimeout(
+          `${base}/search/songs?query=${encodeURIComponent(query)}&page=0&limit=25`,
+          {},
+          6500
+        );
         if (!res.ok) continue;
 
         const json = await res.json();
         const results = json?.data?.results || json?.results || [];
-        const tracks = results
-          .map((item) => {
-            const streamUrl = pickSaavnStream(item.downloadUrl);
-            if (!streamUrl) return null;
-            const artistStr =
-              item.artists?.primary?.map((a) => a.name).join(', ') ||
-              item.primaryArtists ||
-              'Unknown Artist';
-            return {
-              id: `saavn-${item.id}`,
-              source: 'saavn',
-              title: decodeHtml(item.name || item.title || 'Unknown Title'),
-              artist: decodeHtml(artistStr),
-              cover: pickSaavnImage(item.image),
-              duration: Number(item.duration || 0),
-              streamUrl
-            };
-          })
-          .filter(Boolean);
-
+        const tracks = results.map((item) => mapSaavnSongItem(item, false)).filter(Boolean);
         if (tracks.length) return tracks;
       } catch (_) {}
     }
@@ -385,7 +429,7 @@ window.ByteAPI = (() => {
         const res = await fetchWithTimeout(
           `${host}/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=ByteMusic`,
           {},
-          7000
+          6500
         );
         if (!res.ok) continue;
 
@@ -411,14 +455,17 @@ window.ByteAPI = (() => {
   }
 
   async function searchOfficialTracks(query) {
-    const [saavnRes, audiusRes] = await Promise.allSettled([
-      searchSaavn(query),
+    const [artistSongsRes, songSearchRes, audiusRes] = await Promise.allSettled([
+      searchSaavnArtistSongs(query),
+      searchSaavnSongs(query),
       searchAudius(query)
     ]);
 
-    const saavnList = saavnRes.status === 'fulfilled' ? saavnRes.value : [];
-    const audiusList = audiusRes.status === 'fulfilled' ? audiusRes.value : [];
-    const combined = [...saavnList, ...audiusList];
+    const artistSongs = artistSongsRes.status === 'fulfilled' ? artistSongsRes.value : [];
+    const songMatches = songSearchRes.status === 'fulfilled' ? songSearchRes.value : [];
+    const audiusMatches = audiusRes.status === 'fulfilled' ? audiusRes.value : [];
+
+    const combined = [...artistSongs, ...songMatches, ...audiusMatches];
 
     const ranked = combined
       .map((t) => ({ track: t, score: scoreTrackMatch(t, query) }))
@@ -426,7 +473,6 @@ window.ByteAPI = (() => {
       .sort((a, b) => b.score - a.score)
       .map((item) => item.track);
 
-    // Deduplicate identical title + artist pairs
     const seen = new Set();
     return ranked
       .filter((t) => {
@@ -435,7 +481,7 @@ window.ByteAPI = (() => {
         seen.add(key);
         return true;
       })
-      .slice(0, 12);
+      .slice(0, 15);
   }
 
   // ==========================================
