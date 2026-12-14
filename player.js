@@ -338,7 +338,8 @@ window.BytePlayer = (() => {
       if (track.streamUrl) {
         badgeEl.textContent = '320KBPS AAC • LOCK-SCREEN';
         await playAudioUrlWithTimeout(track.streamUrl, 7000);
-      } } else if (track.source === 'itunes-meta') {
+      } 
+    } else if (track.source === 'itunes-meta') {
         badgeEl.textContent = 'LOADING AUDIO...';
         const directUrl = await resolveDirectAudioStream(track.title, track.artist);
         if (attemptId !== state.playAttemptId) return;
