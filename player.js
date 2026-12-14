@@ -9,7 +9,7 @@ window.BytePlayer = (() => {
     enginePref: localStorage.getItem('bytemusic_engine') || 'hybrid',
     ytApiKey: localStorage.getItem('bytemusic_yt_api_key') || '',
     activeEngine: 'audio',
-    ytVisualMode: localStorage.getItem('bytemusic_yt_visual') || 'art', // 'art' | 'video'
+    ytVisualMode: localStorage.getItem('bytemusic_yt_visual') || 'art',
     playAttemptId: 0,
     ytPlayer: null,
     ytReady: false,
@@ -23,6 +23,7 @@ window.BytePlayer = (() => {
     sheetMode: 'art',
     liked: JSON.parse(localStorage.getItem('bytemusic_liked') || '[]'),
     recent: JSON.parse(localStorage.getItem('bytemusic_recent') || '[]'),
+    playlists: JSON.parse(localStorage.getItem('bytemusic_playlists_v1') || '[]'),
     pipCanvas: null,
     pipImg: null,
     pipImgClean: false,
@@ -93,7 +94,6 @@ window.BytePlayer = (() => {
     });
   }
 
-  // Completely stops and hides the YouTube iframe so it never freezes over Official Music art
   function teardownYoutubePlayer() {
     stopYtProgressLoop();
     state.ytPendingId = null;
@@ -289,7 +289,6 @@ window.BytePlayer = (() => {
     const attemptId = ++state.playAttemptId;
     activateIosPlaybackSession();
 
-    // Always tear down any active YouTube iframe before starting the next track
     teardownYoutubePlayer();
     state.activeEngine = 'audio';
     syncStageVisibility();
@@ -299,7 +298,6 @@ window.BytePlayer = (() => {
     ByteLyrics.loadForTrack(track, seekToSeconds);
     notifyUI();
 
-    // Upgrade cover art to 1200x1200 iTunes HD for both Official & YouTube tracks
     if (!track.isHdUpgraded) {
       fetchHdArtwork(track.title, track.artist, track.cover).then((hdUrl) => {
         if (!hdUrl || hdUrl === track.cover) return;
@@ -320,10 +318,13 @@ window.BytePlayer = (() => {
 
     const badgeEl = document.getElementById('audio-badge');
     try {
+      // 1. Official 320kbps AAC (Full Lock-Screen + Floating PiP)
       if (track.streamUrl) {
         badgeEl.textContent = '320KBPS AAC • LOCK-SCREEN';
         await playAudioUrlWithTimeout(track.streamUrl, 7000);
-      } else if (track.source === 'itunes-meta') {
+      }
+      // 2. Chart / Artist / Album track -> resolve Official 320kbps AAC stream
+      else if (track.source === 'itunes-meta') {
         badgeEl.textContent = 'LOADING 320KBPS AAC...';
         const matches = await searchOfficialTracks(`${track.title} ${track.artist}`);
         if (attemptId !== state.playAttemptId) return;
@@ -331,40 +332,23 @@ window.BytePlayer = (() => {
         track.streamUrl = matches[0].streamUrl;
         badgeEl.textContent = '320KBPS AAC • LOCK-SCREEN';
         await playAudioUrlWithTimeout(track.streamUrl, 7000);
-      } else if (track.source === 'youtube') {
-        const isLiveOrCover = /\b(live|cover|acoustic|concert|fancam|karaoke|remix|instrumental)\b/i.test(track.title);
-        if (!isLiveOrCover && state.enginePref !== 'youtube') {
-          badgeEl.textContent = 'MATCHING STUDIO AAC...';
-          const cleanQuery = track.title.replace(/\(.*?\)|\[.*?\]|\|.*/g, '').trim();
-          const studioHits = await searchOfficialTracks(cleanQuery);
-          if (attemptId !== state.playAttemptId) return;
-          if (studioHits.length && studioHits[0].streamUrl) {
-            track.streamUrl = studioHits[0].streamUrl;
-            badgeEl.textContent = '320KBPS AAC • LOCK-SCREEN';
-            await playAudioUrlWithTimeout(track.streamUrl, 6500);
-          } else {
-            await startYoutubePlayer(track.id, badgeEl);
-          }
-        } else {
-          await startYoutubePlayer(track.id, badgeEl);
-        }
+      }
+      // 3. YouTube Audio -> Direct YOUTUBE • SCREEN ON playback (never guesses studio audio)
+      else if (track.source === 'youtube') {
+        await startYoutubePlayer(track.id, badgeEl);
       }
 
       if (attemptId !== state.playAttemptId) return;
       state.isPlaying = true;
       updatePlayStateUI();
-      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+      if (state.activeEngine === 'audio' && 'mediaSession' in navigator) {
+        navigator.mediaSession.playbackState = 'playing';
+      }
     } catch (_) {
       if (attemptId !== state.playAttemptId) return;
-      if (track.source === 'youtube') {
-        await startYoutubePlayer(track.id, badgeEl);
-        state.isPlaying = true;
-        updatePlayStateUI();
-      } else {
-        toast('Unable to play this track');
-        state.isPlaying = false;
-        updatePlayStateUI();
-      }
+      toast('Unable to play this track');
+      state.isPlaying = false;
+      updatePlayStateUI();
     }
   }
 
@@ -458,6 +442,58 @@ window.BytePlayer = (() => {
     notifyUI();
   }
 
+  // ==========================================
+  // CUSTOM PLAYLISTS MANAGEMENT
+  // ==========================================
+  function savePlaylists() {
+    localStorage.setItem('bytemusic_playlists_v1', JSON.stringify(state.playlists));
+    notifyUI();
+  }
+
+  function createPlaylist(name, initialTrack = null) {
+    const clean = (name || '').trim();
+    if (!clean) return null;
+    const pl = {
+      id: `pl-${Date.now()}`,
+      name: clean,
+      tracks: initialTrack ? [{ ...initialTrack }] : []
+    };
+    state.playlists.unshift(pl);
+    savePlaylists();
+    toast(initialTrack ? `Created "${clean}" & added song` : `Playlist "${clean}" created`);
+    return pl;
+  }
+
+  function addTrackToPlaylist(playlistId, track) {
+    if (!track) return;
+    const pl = state.playlists.find((p) => p.id === playlistId);
+    if (!pl) return;
+    if (pl.tracks.some((t) => t.id === track.id)) {
+      toast(`Already in "${pl.name}"`);
+      return;
+    }
+    pl.tracks.push({ ...track });
+    savePlaylists();
+    toast(`Added to "${pl.name}"`);
+  }
+
+  function removeTrackFromPlaylist(playlistId, trackIdx) {
+    const pl = state.playlists.find((p) => p.id === playlistId);
+    if (!pl) return;
+    pl.tracks.splice(trackIdx, 1);
+    savePlaylists();
+    toast('Removed from playlist');
+  }
+
+  function deletePlaylist(playlistId) {
+    state.playlists = state.playlists.filter((p) => p.id !== playlistId);
+    savePlaylists();
+    toast('Playlist deleted');
+  }
+
+  // ==========================================
+  // FAVORITES & RECENT
+  // ==========================================
   function isLiked(track) {
     return track && state.liked.some((t) => t.id === track.id);
   }
@@ -722,9 +758,6 @@ window.BytePlayer = (() => {
     if (pipVideo.webkitPresentationMode !== 'picture-in-picture') cleanupPip();
   });
 
-  // ==========================================
-  // COVER IMAGE & VISUAL MODE (ART VS VIDEO)
-  // ==========================================
   function applyCoverImages(coverUrl) {
     const src = coverUrl || FALLBACK_COVER;
     const miniCover = document.getElementById('mini-cover');
@@ -827,7 +860,6 @@ window.BytePlayer = (() => {
     });
   }
 
-  // Controls whether Album Art or YouTube Video is visually shown inside the square player box
   function syncVisualStage() {
     const toggleWrap = document.getElementById('yt-visual-toggle');
     const btnArt = document.getElementById('btn-visual-art');
@@ -852,7 +884,6 @@ window.BytePlayer = (() => {
       ? 'px-3.5 py-1 rounded-full bg-white text-black transition'
       : 'px-3.5 py-1 rounded-full text-white/75 transition';
 
-    // Keep YouTube iframe alive in DOM so audio keeps playing even in Album Art mode
     if (ytHost) {
       ytHost.classList.remove('hidden');
       ytHost.style.opacity = showVideo ? '1' : '0.01';
@@ -922,6 +953,10 @@ window.BytePlayer = (() => {
     addToQueue,
     removeFromQueue,
     clearUpcomingQueue,
+    createPlaylist,
+    addTrackToPlaylist,
+    removeTrackFromPlaylist,
+    deletePlaylist,
     isLiked,
     toggleFavorite,
     clearRecent,
