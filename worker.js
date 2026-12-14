@@ -12,6 +12,14 @@ export default {
       });
     }
 
+    if (url.pathname === '/api/resolve-audio') {
+      return handleResolveAudio(request, env, ctx);
+    }
+
+    if (url.pathname === '/api/audio-proxy') {
+      return handleAudioProxy(request);
+    }
+
     if (url.pathname === '/api/yt-search') {
       return handleYtSearch(request, env, ctx);
     }
@@ -75,7 +83,119 @@ async function getYoutubeVisitorData(ctx) {
 }
 
 // ==========================================
-// 1. VERIFIED YOUTUBE M4A STREAM PROXY
+// 1. OFFICIAL AUDIO RESOLVER & BYTE-RANGE PROXY
+// ==========================================
+async function handleResolveAudio(request, env, ctx) {
+  const url = new URL(request.url);
+  const q = (url.searchParams.get('q') || '').trim();
+  const title = (url.searchParams.get('title') || '').trim();
+  const artist = (url.searchParams.get('artist') || '').trim();
+
+  const corsHeaders = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*'
+  };
+
+  if (!q && !title) {
+    return new Response(JSON.stringify({ urls: [] }), { status: 400, headers: corsHeaders });
+  }
+
+  const origin = url.origin;
+  const candidates = [];
+  const saavnQuery = `${title} ${artist}`.trim() || q;
+  const searchQuery = q || `${title} ${artist} official audio`.trim();
+
+  // A. Check JioSaavn full-length 320kbps AAC first
+  const saavnHosts = [
+    'https://saavn.sumit.co/api',
+    'https://jiosaavn-api-privatecvc2.vercel.app'
+  ];
+
+  for (const base of saavnHosts) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4000);
+      const res = await fetch(`${base}/search/songs?query=${encodeURIComponent(saavnQuery)}&limit=5`, {
+        signal: ctrl.signal,
+        headers: { 'User-Agent': SAFARI_UA }
+      });
+      clearTimeout(t);
+      if (!res.ok) continue;
+
+      const sData = await res.json();
+      const songs = sData?.data?.results || sData?.results || [];
+      for (const song of songs) {
+        if (Number(song.duration || 0) > 0 && Number(song.duration) < 45) continue;
+        const dl = song.downloadUrl || song.media_url;
+        const bestUrl = Array.isArray(dl)
+          ? (dl[dl.length - 1]?.url || dl[dl.length - 1]?.link)
+          : (typeof dl === 'string' ? dl : null);
+        if (bestUrl && !candidates.includes(bestUrl)) {
+          candidates.push(bestUrl.replace(/^http:\/\//i, 'https://'));
+        }
+      }
+      if (candidates.length) break;
+    } catch (_) {}
+  }
+
+  // B. Use your proven yt-search logic to find full-length track IDs, then feed into /api/yt-stream
+  try {
+    const searchUrl = new URL(`${origin}/api/yt-search`);
+    searchUrl.searchParams.set('q', searchQuery);
+    const ytSearchResp = await handleYtSearch(new Request(searchUrl.toString()), env, ctx);
+    if (ytSearchResp.ok) {
+      const ytJson = await ytSearchResp.json();
+      const validHits = (ytJson.items || []).filter(
+        (v) => v.id && (!v.duration || v.duration >= 50)
+      );
+      for (const hit of validHits.slice(0, 3)) {
+        const streamProxyUrl = `${origin}/api/yt-stream?id=${encodeURIComponent(hit.id)}`;
+        if (!candidates.includes(streamProxyUrl)) {
+          candidates.push(streamProxyUrl);
+        }
+      }
+    }
+  } catch (_) {}
+
+  return new Response(JSON.stringify({ urls: candidates }), {
+    status: 200,
+    headers: corsHeaders
+  });
+}
+
+async function handleAudioProxy(request) {
+  const url = new URL(request.url);
+  const target = url.searchParams.get('u');
+
+  if (!target || !/^https?:\/\//i.test(target)) {
+    return new Response('Invalid URL', { status: 400 });
+  }
+
+  const fwdHeaders = new Headers();
+  fwdHeaders.set('User-Agent', SAFARI_UA);
+  const range = request.headers.get('Range');
+  if (range) fwdHeaders.set('Range', range);
+
+  const upstream = await fetch(target, { headers: fwdHeaders, redirect: 'follow' });
+  const respHeaders = new Headers();
+  respHeaders.set('Access-Control-Allow-Origin', '*');
+  respHeaders.set('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
+  respHeaders.set('Content-Type', upstream.headers.get('Content-Type') || 'audio/mp4');
+  respHeaders.set('Accept-Ranges', 'bytes');
+
+  const contentLength = upstream.headers.get('Content-Length');
+  const contentRange = upstream.headers.get('Content-Range');
+  if (contentLength) respHeaders.set('Content-Length', contentLength);
+  if (contentRange) respHeaders.set('Content-Range', contentRange);
+
+  return new Response(upstream.body, {
+    status: upstream.status,
+    headers: respHeaders
+  });
+}
+
+// ==========================================
+// 2. VERIFIED YOUTUBE M4A STREAM PROXY
 // ==========================================
 async function handleYtStream(request, ctx) {
   const url = new URL(request.url);
@@ -191,7 +311,7 @@ async function fetchAndVerifyAudio(targetUrl, rangeHeader, userAgent, sourceName
 
     return { ok: true, response: res, url: targetUrl, ua: userAgent, source: sourceName };
   } catch (err) {
-    return { ok: false, status: 0, source: sourceName, detail: err?.message || 'Fetch error' };
+    return { ok: false, status: 0, source: sourceName, detail: err?.message || 'Error' };
   } finally {
     clearTimeout(timer);
   }
@@ -452,7 +572,7 @@ async function handleYtDebug(request, ctx) {
 }
 
 // ==========================================
-// 2. YOUTUBE SEARCH ENDPOINT
+// 3. YOUTUBE SEARCH ENDPOINT
 // ==========================================
 async function handleYtSearch(request, env, ctx) {
   const url = new URL(request.url);
