@@ -23,7 +23,8 @@ window.ByteAPI = (() => {
 
   const AUDIUS_HOSTS = [
     'https://discoveryprovider.audius.co',
-    'https://discoveryprovider2.audius.co'
+    'https://discoveryprovider2.audius.co',
+    'https://discoveryprovider3.audius.co'
   ];
 
   const PIPED_INSTANCES = [
@@ -269,8 +270,63 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 3. OFFICIAL MUSIC ENGINE (320KBPS AAC)
+  // 3. OFFICIAL MUSIC ENGINE (RELEVANCE RANKED + NO INSTRUMENTAL COVERS)
   // ==========================================
+  const JUNK_VERSION_REGEX =
+    /\b(instrumental|karaoke|ringtone|8d audio|slowed|reverb|nightcore|sped up|backing track|tribute to|originally performed|made famous by|cover version|piano version|guitar version|music box|lullaby)\b/i;
+
+  function normalizeText(str) {
+    return (str || '')
+      .toLowerCase()
+      .replace(/\(.*?\)|\[.*?\]/g, ' ')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function scoreTrackMatch(track, rawQuery) {
+    const qNorm = normalizeText(rawQuery);
+    const tNorm = normalizeText(track.title);
+    const aNorm = normalizeText(track.artist);
+    const combined = `${tNorm} ${aNorm}`.trim();
+
+    if (!qNorm) return 0;
+
+    // Heavily penalize karaoke / instrumental / tribute tracks unless explicitly requested
+    const userWantsJunk = JUNK_VERSION_REGEX.test(rawQuery);
+    if (!userWantsJunk && (JUNK_VERSION_REGEX.test(track.title) || JUNK_VERSION_REGEX.test(track.artist))) {
+      return -100;
+    }
+
+    let score = 0;
+    if (tNorm === qNorm) score += 120;
+    else if (tNorm.startsWith(qNorm)) score += 85;
+    else if (tNorm.includes(qNorm)) score += 65;
+
+    const qTokens = qNorm.split(' ').filter((w) => w.length > 1);
+    let matchedTokens = 0;
+    for (const tok of qTokens) {
+      if (tNorm.includes(tok)) {
+        score += 18;
+        matchedTokens++;
+      } else if (aNorm.includes(tok)) {
+        score += 12;
+        matchedTokens++;
+      }
+    }
+
+    if (qTokens.length > 0 && matchedTokens === qTokens.length) {
+      score += 40;
+    }
+
+    // Penalize unrelated tracks with zero token overlap
+    if (qTokens.length > 0 && matchedTokens === 0 && !combined.includes(qNorm)) {
+      score -= 80;
+    }
+
+    return score;
+  }
+
   function pickSaavnStream(downloadUrls) {
     if (!Array.isArray(downloadUrls) || !downloadUrls.length) return '';
     const order = ['320kbps', '160kbps', '96kbps', '48kbps'];
@@ -292,7 +348,7 @@ window.ByteAPI = (() => {
   async function searchSaavn(query) {
     for (const base of SAAVN_ENDPOINTS) {
       try {
-        const res = await fetchWithTimeout(`${base}?query=${encodeURIComponent(query)}&page=0&limit=12`, {}, 7500);
+        const res = await fetchWithTimeout(`${base}?query=${encodeURIComponent(query)}&page=0&limit=15`, {}, 7000);
         if (!res.ok) continue;
 
         const json = await res.json();
@@ -329,7 +385,7 @@ window.ByteAPI = (() => {
         const res = await fetchWithTimeout(
           `${host}/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=ByteMusic`,
           {},
-          7500
+          7000
         );
         if (!res.ok) continue;
 
@@ -337,7 +393,7 @@ window.ByteAPI = (() => {
         const items = json?.data || [];
         const tracks = items
           .filter((t) => t.id && t.is_streamable !== false)
-          .slice(0, 10)
+          .slice(0, 15)
           .map((t) => ({
             id: `audius-${t.id}`,
             source: 'saavn',
@@ -355,9 +411,31 @@ window.ByteAPI = (() => {
   }
 
   async function searchOfficialTracks(query) {
-    const saavnTracks = await searchSaavn(query);
-    if (saavnTracks.length) return saavnTracks;
-    return searchAudius(query);
+    const [saavnRes, audiusRes] = await Promise.allSettled([
+      searchSaavn(query),
+      searchAudius(query)
+    ]);
+
+    const saavnList = saavnRes.status === 'fulfilled' ? saavnRes.value : [];
+    const audiusList = audiusRes.status === 'fulfilled' ? audiusRes.value : [];
+    const combined = [...saavnList, ...audiusList];
+
+    const ranked = combined
+      .map((t) => ({ track: t, score: scoreTrackMatch(t, query) }))
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map((item) => item.track);
+
+    // Deduplicate identical title + artist pairs
+    const seen = new Set();
+    return ranked
+      .filter((t) => {
+        const key = `${normalizeText(t.title)}|${normalizeText(t.artist)}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 12);
   }
 
   // ==========================================
