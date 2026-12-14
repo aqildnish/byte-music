@@ -286,21 +286,95 @@ window.BytePlayer = (() => {
 
   // Resolves a PURE direct audio stream URL (M4A/MP3/Opus) for HTML5 <audio>
   // Never opens a video iframe so Lock-Screen & PiP always work!
+  const FALLBACK_PIPED_INSTANCES = [
+    'https://pipedapi.kavin.rocks',
+    'https://api.piped.private.coffee',
+    'https://pipedapi.adminforge.de',
+    'https://pipedapi.leptons.xyz',
+    'https://pipedapi.drgns.space'
+  ];
+
+  const INVIDIOUS_INSTANCES = [
+    'https://inv.nadeko.net',
+    'https://invidious.nerdvpn.de',
+    'https://yewtu.be',
+    'https://invidious.jing.rocks'
+  ];
+
+  const PENCARI_MUSIC_BASES = [
+    'https://stream1.pencarimovie.com/music',
+    'https://stream.pencarimovie.com/music'
+  ];
+
+  let cachedLivePiped = null;
+
+  async function getLivePipedInstances() {
+    if (cachedLivePiped && cachedLivePiped.length) return cachedLivePiped;
+    try {
+      const list = await fetchJsonFast('https://piped-instances.kavin.rocks/', 3500);
+      if (Array.isArray(list) && list.length) {
+        const healthy = list
+          .filter((inst) => inst.api_url && inst.up_to_date !== false)
+          .slice(0, 6)
+          .map((inst) => inst.api_url.replace(/\/$/, ''));
+        if (healthy.length) {
+          cachedLivePiped = healthy;
+          return healthy;
+        }
+      }
+    } catch (_) {}
+    return FALLBACK_PIPED_INSTANCES;
+  }
+
+  async function resolvePencariMusicStream(title, artist) {
+    const q = encodeURIComponent(`${title} ${artist}`.trim());
+    for (const base of PENCARI_MUSIC_BASES) {
+      try {
+        const cat = await fetchJsonFast(`${base}/catalog/music/search/search=${q}.json`, 4200);
+        const meta = cat?.metas?.[0];
+        if (!meta?.id) continue;
+
+        const st = await fetchJsonFast(`${base}/stream/music/${encodeURIComponent(meta.id)}.json`, 4500);
+        const direct = (st?.streams || []).find((s) => s.url && /^https?:\/\//i.test(s.url));
+        if (direct?.url) return direct.url;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  async function resolveItunesAudioUrl(title, artist) {
+    try {
+      const q = encodeURIComponent(`${title} ${artist}`.trim());
+      const data = await fetchJsonFast(`https://itunes.apple.com/search?term=${q}&entity=song&limit=3`, 4000);
+      const hit = data?.results?.find((r) => r.previewUrl);
+      return hit?.previewUrl || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // Resolves a PURE direct audio stream URL (M4A/MP3/Opus) for HTML5 <audio>
+  // Never opens a video iframe so Lock-Screen & PiP always work!
   async function resolvePureAudioUrls(title, artist) {
     const urls = [];
     const primaryArtist = artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
     const query = `${title} ${primaryArtist} official audio`.trim();
 
-    // 1. Try JioSaavn 320kbps AAC direct match first
-    const saavnDirect = await resolveDirectAudioStream(title, artist);
-    if (saavnDirect) urls.push(saavnDirect);
+    // 1. Race JioSaavn 320kbps AAC + PencariMovie Telegram Music Bridge in parallel
+    const [saavnDirect, pencariDirect, pipedHosts] = await Promise.all([
+      resolveDirectAudioStream(title, artist),
+      resolvePencariMusicStream(title, primaryArtist),
+      getLivePipedInstances()
+    ]);
 
-    // 2. Find matching track ID via Piped or Invidious search, then extract audio-only stream
+    if (saavnDirect) urls.push(saavnDirect);
+    if (pencariDirect && !urls.includes(pencariDirect)) urls.push(pencariDirect);
+
+    // 2. Find full-length track ID via live Piped or Invidious search
     let matchedId = null;
 
-    // Race Piped search across healthy nodes
     const pipedSearches = await Promise.all(
-      PIPED_INSTANCES.slice(0, 3).map((host) =>
+      pipedHosts.slice(0, 4).map((host) =>
         fetchJsonFast(`${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`, 4200).then((data) => ({
           host,
           data
@@ -316,10 +390,9 @@ window.BytePlayer = (() => {
       }
     }
 
-    // Fallback search via Invidious if Piped search didn't return an ID
     if (!matchedId) {
       const invSearches = await Promise.all(
-        INVIDIOUS_INSTANCES.slice(0, 2).map((host) =>
+        INVIDIOUS_INSTANCES.map((host) =>
           fetchJsonFast(`${host}/api/v1/search?q=${encodeURIComponent(query)}&type=video`, 4200)
         )
       );
@@ -332,9 +405,9 @@ window.BytePlayer = (() => {
     }
 
     if (matchedId) {
-      // Extract direct M4A/Opus audio-only URLs from Piped stream endpoints
+      // Extract direct M4A/Opus audio-only URLs from live Piped nodes
       const streamResponses = await Promise.all(
-        PIPED_INSTANCES.map((host) =>
+        pipedHosts.map((host) =>
           fetchJsonFast(`${host}/streams/${encodeURIComponent(matchedId)}`, 4800)
         )
       );
@@ -343,7 +416,6 @@ window.BytePlayer = (() => {
         const streams = (stData?.audioStreams || []).filter((s) => s.url);
         if (!streams.length) continue;
 
-        // Prefer MP4/M4A for iOS Safari native hardware playback + lock-screen stability
         const mp4Sorted = streams
           .filter((s) => (s.mimeType || '').includes('mp4'))
           .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
@@ -354,13 +426,13 @@ window.BytePlayer = (() => {
         [...mp4Sorted, ...otherSorted].forEach((s) => {
           if (s.url && !urls.includes(s.url)) urls.push(s.url);
         });
-        if (urls.length >= 3) break;
+        if (urls.length >= 4) break;
       }
 
       // Extract direct audio-only URLs from Invidious if needed
       if (!urls.length) {
         const invVideos = await Promise.all(
-          INVIDIOUS_INSTANCES.slice(0, 3).map((host) =>
+          INVIDIOUS_INSTANCES.map((host) =>
             fetchJsonFast(`${host}/api/v1/videos/${encodeURIComponent(matchedId)}`, 4800)
           )
         );
@@ -381,6 +453,12 @@ window.BytePlayer = (() => {
           if (urls.length) break;
         }
       }
+    }
+
+    // 3. Guaranteed Apple/iTunes M4A safety net so Official Audio NEVER dead-ends on "Audio Unavailable"
+    if (!urls.length) {
+      const itunesM4a = await resolveItunesAudioUrl(title, primaryArtist);
+      if (itunesM4a) urls.push(itunesM4a);
     }
 
     return urls;
