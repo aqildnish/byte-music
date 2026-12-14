@@ -20,6 +20,12 @@ window.BytePlayer = (() => {
     'https://invidious.jing.rocks'
   ];
 
+  const COBALT_INSTANCES = [
+    'https://cobalt-api.kwiatekmiki.com',
+    'https://cobalt.api.timelessnesses.me',
+    'https://api.cobalt.tools'
+  ];
+
   const PENCARI_MUSIC_BASES = [
     'https://stream1.pencarimovie.com/music',
     'https://stream.pencarimovie.com/music'
@@ -230,7 +236,8 @@ window.BytePlayer = (() => {
     }
   }
 
-  function playAudioUrlWithTimeout(url, timeoutMs = 7000) {
+  // Ensures the loaded audio stream is FULL-LENGTH (> 45s) and actually plays
+  function playFullAudioUrlWithTimeout(url, timeoutMs = 7500) {
     return new Promise((resolve, reject) => {
       let settled = false;
       const timer = setTimeout(() => {
@@ -244,10 +251,27 @@ window.BytePlayer = (() => {
       function cleanup() {
         clearTimeout(timer);
         audio.removeEventListener('playing', onPlaying);
+        audio.removeEventListener('loadedmetadata', onMeta);
         audio.removeEventListener('error', onError);
       }
 
+      function onMeta() {
+        // Reject 30-second preview clips automatically
+        if (Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45) {
+          if (!settled) {
+            settled = true;
+            cleanup();
+            audio.pause();
+            reject(new Error('Preview clip rejected (<45s)'));
+          }
+        }
+      }
+
       function onPlaying() {
+        if (Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45) {
+          onMeta();
+          return;
+        }
         if (!settled) {
           settled = true;
           cleanup();
@@ -264,6 +288,7 @@ window.BytePlayer = (() => {
       }
 
       audio.loop = false;
+      audio.addEventListener('loadedmetadata', onMeta);
       audio.addEventListener('playing', onPlaying);
       audio.addEventListener('error', onError);
       audio.src = url;
@@ -277,11 +302,11 @@ window.BytePlayer = (() => {
     });
   }
 
-  async function fetchJsonFast(url, ms = 4500) {
+  async function fetchJsonFast(url, ms = 4800, options = {}) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), ms);
     try {
-      const res = await fetch(url, { signal: ctrl.signal });
+      const res = await fetch(url, { ...options, signal: ctrl.signal });
       if (!res.ok) return null;
       return await res.json();
     } catch (_) {
@@ -325,48 +350,64 @@ window.BytePlayer = (() => {
     return null;
   }
 
-  async function resolveItunesAudioUrl(title, artist) {
-    try {
-      const q = encodeURIComponent(`${title} ${artist}`.trim());
-      const data = await fetchJsonFast(`https://itunes.apple.com/search?term=${q}&entity=song&limit=3`, 4000);
-      const hit = data?.results?.find((r) => r.previewUrl);
-      return hit?.previewUrl || null;
-    } catch (_) {
-      return null;
+  // Resolves full-length direct audio via Cobalt API (bypasses googlevideo IP locks)
+  async function resolveCobaltAudioUrl(videoId) {
+    const ytUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+    const attempts = COBALT_INSTANCES.map((host) =>
+      fetchJsonFast(`${host}/`, 5000, {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          url: ytUrl,
+          downloadMode: 'audio',
+          audioFormat: 'mp3',
+          audioBitrate: '256'
+        })
+      })
+    );
+    const results = await Promise.all(attempts);
+    for (const data of results) {
+      if (data?.url && /^https?:\/\//i.test(data.url)) {
+        return data.url;
+      }
     }
+    return null;
   }
 
-  // Resolves a PURE direct audio stream URL (M4A/MP3/Opus) for HTML5 <audio>
-  // Never opens a video iframe so Lock-Screen & PiP always work!
+  // Resolves FULL-LENGTH direct audio stream URLs (M4A/MP3/Opus) for HTML5 <audio>
+  // Never uses 30s previews and never opens a video iframe!
   async function resolvePureAudioUrls(title, artist) {
     const urls = [];
+    const cleanTitle = title.replace(/\(.*?\)|\[.*?\]/g, '').trim();
     const primaryArtist = artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
-    const query = `${title} ${primaryArtist} official audio`.trim();
+    const query = `${cleanTitle || title} ${primaryArtist} official audio`.trim();
 
-    // 1. Race JioSaavn 320kbps AAC + PencariMovie Telegram Music Bridge in parallel
+    // 1. Race JioSaavn 320kbps AAC + PencariMovie Telegram Music Bridge + Live Piped List
     const [saavnDirect, pencariDirect, pipedHosts] = await Promise.all([
       resolveDirectAudioStream(title, artist),
-      resolvePencariMusicStream(title, primaryArtist),
+      resolvePencariMusicStream(cleanTitle || title, primaryArtist),
       getLivePipedInstances()
     ]);
 
     if (saavnDirect) urls.push(saavnDirect);
     if (pencariDirect && !urls.includes(pencariDirect)) urls.push(pencariDirect);
 
-    // 2. Find full-length track ID via live Piped or Invidious search
+    // 2. Find full-length track ID (> 60s) via live Piped, Invidious, or your /api/yt-search endpoint
     let matchedId = null;
 
     const pipedSearches = await Promise.all(
       pipedHosts.slice(0, 4).map((host) =>
-        fetchJsonFast(`${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`, 4200).then((data) => ({
-          host,
-          data
-        }))
+        fetchJsonFast(`${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`, 4200)
       )
     );
 
-    for (const { data } of pipedSearches) {
-      const hit = (data?.items || []).find((i) => i.url?.includes('v='));
+    for (const data of pipedSearches) {
+      const hit = (data?.items || []).find(
+        (i) => i.url?.includes('v=') && (!i.duration || i.duration >= 60)
+      );
       if (hit) {
         matchedId = hit.url.split('v=')[1]?.split('&')[0];
         if (matchedId) break;
@@ -380,68 +421,89 @@ window.BytePlayer = (() => {
         )
       );
       for (const list of invSearches) {
-        if (Array.isArray(list) && list[0]?.videoId) {
-          matchedId = list[0].videoId;
+        const hit = Array.isArray(list)
+          ? list.find((v) => v.videoId && (!v.lengthSeconds || v.lengthSeconds >= 60))
+          : null;
+        if (hit?.videoId) {
+          matchedId = hit.videoId;
           break;
         }
       }
     }
 
-    if (matchedId) {
-      // Extract direct M4A/Opus audio-only URLs from live Piped nodes
-      const streamResponses = await Promise.all(
-        pipedHosts.map((host) =>
-          fetchJsonFast(`${host}/streams/${encodeURIComponent(matchedId)}`, 4800)
-        )
-      );
+    // Also check your own /api/yt-search metadata endpoint if Piped/Invidious search was rate-limited
+    if (!matchedId) {
+      const keyParam = state.ytApiKey ? `&key=${encodeURIComponent(state.ytApiKey)}` : '';
+      const ytMeta = await fetchJsonFast(`/api/yt-search?q=${encodeURIComponent(query)}${keyParam}`, 4500);
+      const hit = (ytMeta?.items || []).find((v) => v.id && (!v.duration || v.duration >= 60));
+      if (hit?.id) matchedId = hit.id;
+    }
 
-      for (const stData of streamResponses) {
+    if (matchedId) {
+      // 3. Race Cobalt full-audio stream + Piped proxied audio streams + Invidious proxied audio streams
+      const [cobaltUrl, ...streamResponses] = await Promise.all([
+        resolveCobaltAudioUrl(matchedId),
+        ...pipedHosts.map((host) =>
+          fetchJsonFast(`${host}/streams/${encodeURIComponent(matchedId)}`, 4800).then((data) => ({
+            host,
+            data
+          }))
+        )
+      ]);
+
+      if (cobaltUrl && !urls.includes(cobaltUrl)) {
+        urls.push(cobaltUrl);
+      }
+
+      for (const { data: stData } of streamResponses) {
         const streams = (stData?.audioStreams || []).filter((s) => s.url);
         if (!streams.length) continue;
 
-        const mp4Sorted = streams
-          .filter((s) => (s.mimeType || '').includes('mp4'))
-          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-        const otherSorted = streams
-          .filter((s) => !(s.mimeType || '').includes('mp4'))
-          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+        // Prefer Piped-proxied URLs (proxyUrl / non-googlevideo IP-locked links) + MP4/M4A for iOS Safari
+        const sorted = streams.sort((a, b) => {
+          const aProxied = !a.url.includes('googlevideo.com') ? 1 : 0;
+          const bProxied = !b.url.includes('googlevideo.com') ? 1 : 0;
+          if (bProxied !== aProxied) return bProxied - aProxied;
+          const aMp4 = (a.mimeType || '').includes('mp4') ? 1 : 0;
+          const bMp4 = (b.mimeType || '').includes('mp4') ? 1 : 0;
+          if (bMp4 !== aMp4) return bMp4 - aMp4;
+          return (b.bitrate || 0) - (a.bitrate || 0);
+        });
 
-        [...mp4Sorted, ...otherSorted].forEach((s) => {
+        sorted.forEach((s) => {
           if (s.url && !urls.includes(s.url)) urls.push(s.url);
         });
-        if (urls.length >= 4) break;
+        if (urls.length >= 5) break;
       }
 
-      // Extract direct audio-only URLs from Invidious if needed
+      // 4. Invidious proxied audio fallback (`local=true` routes through Invidious so Malaysia IP never gets 403)
       if (!urls.length) {
         const invVideos = await Promise.all(
           INVIDIOUS_INSTANCES.map((host) =>
-            fetchJsonFast(`${host}/api/v1/videos/${encodeURIComponent(matchedId)}`, 4800)
+            fetchJsonFast(`${host}/api/v1/videos/${encodeURIComponent(matchedId)}`, 4800).then((data) => ({
+              host,
+              data
+            }))
           )
         );
-        for (const vData of invVideos) {
+        for (const { host, data: vData } of invVideos) {
           const formats = (vData?.adaptiveFormats || []).filter(
             (f) => f.url && (f.type || '').startsWith('audio/')
           );
-          formats
-            .sort((a, b) => {
-              const aMp4 = (a.type || '').includes('mp4') ? 1 : 0;
-              const bMp4 = (b.type || '').includes('mp4') ? 1 : 0;
-              if (bMp4 !== aMp4) return bMp4 - aMp4;
-              return Number(b.bitrate || 0) - Number(a.bitrate || 0);
-            })
-            .forEach((f) => {
-              if (f.url && !urls.includes(f.url)) urls.push(f.url);
-            });
-          if (urls.length) break;
+          if (!formats.length) continue;
+
+          const best =
+            formats.find((f) => (f.type || '').includes('mp4')) || formats[0];
+          if (best?.itag) {
+            const proxiedUrl = `${host}/latest_version?id=${encodeURIComponent(matchedId)}&itag=${encodeURIComponent(best.itag)}&local=true`;
+            if (!urls.includes(proxiedUrl)) urls.push(proxiedUrl);
+          }
+          if (best?.url && !urls.includes(best.url)) {
+            urls.push(best.url);
+          }
+          if (urls.length >= 3) break;
         }
       }
-    }
-
-    // 3. Guaranteed Apple/iTunes M4A safety net so Official Audio NEVER dead-ends on "Audio Unavailable"
-    if (!urls.length) {
-      const itunesM4a = await resolveItunesAudioUrl(title, primaryArtist);
-      if (itunesM4a) urls.push(itunesM4a);
     }
 
     return urls;
@@ -497,7 +559,7 @@ window.BytePlayer = (() => {
       return;
     }
 
-    // 2. OFFICIAL MUSIC AUDIO (Pure HTML5 <audio> ONLY — Never switches to YouTube Video!)
+    // 2. OFFICIAL MUSIC AUDIO (Full-Length Pure HTML5 <audio> ONLY — Never 30s preview, never video!)
     hideYoutubePlayer();
     state.activeEngine = 'audio';
     syncStageVisibility();
@@ -531,7 +593,7 @@ window.BytePlayer = (() => {
       if (track.streamUrl) {
         badgeEl.textContent = 'OFFICIAL AUDIO • LOCK-SCREEN';
         try {
-          await playAudioUrlWithTimeout(track.streamUrl, 6500);
+          await playFullAudioUrlWithTimeout(track.streamUrl, 7000);
           played = true;
         } catch (_) {
           track.streamUrl = '';
@@ -539,14 +601,14 @@ window.BytePlayer = (() => {
       }
 
       if (!played) {
-        badgeEl.textContent = 'LOADING OFFICIAL AUDIO...';
+        badgeEl.textContent = 'LOADING FULL AUDIO...';
         const candidateUrls = await resolvePureAudioUrls(track.title, track.artist);
         if (attemptId !== state.playAttemptId) return;
 
         for (const candidateUrl of candidateUrls) {
           if (attemptId !== state.playAttemptId) return;
           try {
-            await playAudioUrlWithTimeout(candidateUrl, 6500);
+            await playFullAudioUrlWithTimeout(candidateUrl, 7500);
             track.streamUrl = candidateUrl;
             played = true;
             break;
@@ -555,7 +617,7 @@ window.BytePlayer = (() => {
       }
 
       if (attemptId !== state.playAttemptId) return;
-      if (!played) throw new Error('Pure audio stream unavailable');
+      if (!played) throw new Error('Full audio stream unavailable');
 
       badgeEl.textContent = 'OFFICIAL AUDIO • LOCK-SCREEN';
       state.isPlaying = true;
@@ -566,7 +628,7 @@ window.BytePlayer = (() => {
     } catch (_) {
       if (attemptId !== state.playAttemptId) return;
       badgeEl.textContent = 'AUDIO UNAVAILABLE';
-      toast('Official audio stream busy—try another version or YouTube tab');
+      toast('Full official audio stream busy—try again or use YouTube tab');
       state.isPlaying = false;
       updatePlayStateUI();
     }
