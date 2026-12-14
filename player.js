@@ -283,6 +283,52 @@ window.BytePlayer = (() => {
     await startCurrentTrack();
   }
 
+  async function resolveClientAudioStream(query) {
+    const pipedHosts = [
+      'https://pipedapi.kavin.rocks',
+      'https://api.piped.private.coffee',
+      'https://pipedapi.adminforge.de',
+      'https://pipedapi.leptons.xyz'
+    ];
+
+    for (const host of pipedHosts) {
+      try {
+        const sCtrl = new AbortController();
+        const sTimer = setTimeout(() => sCtrl.abort(), 4500);
+        const sRes = await fetch(`${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`, {
+          signal: sCtrl.signal
+        });
+        clearTimeout(sTimer);
+        if (!sRes.ok) continue;
+
+        const sData = await sRes.json();
+        const hit = (sData?.items || []).find((i) => i.url?.includes('v='));
+        const vid = hit?.url?.split('v=')[1]?.split('&')[0];
+        if (!vid) continue;
+
+        const stCtrl = new AbortController();
+        const stTimer = setTimeout(() => stCtrl.abort(), 5000);
+        const stRes = await fetch(`${host}/streams/${encodeURIComponent(vid)}`, { signal: stCtrl.signal });
+        clearTimeout(stTimer);
+        if (!stRes.ok) continue;
+
+        const stData = await stRes.json();
+        const streams = (stData?.audioStreams || []).filter((s) => s.url);
+        if (!streams.length) continue;
+
+        // Prefer MP4/M4A (native iOS Safari hardware decode + lock-screen support)
+        const best =
+          streams
+            .filter((s) => (s.mimeType || '').includes('mp4'))
+            .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0] ||
+          streams.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
+
+        if (best?.url) return best.url;
+      } catch (_) {}
+    }
+    return null;
+  }
+  
   async function startCurrentTrack() {
     const track = getCurrentTrack();
     if (!track) return;
@@ -340,13 +386,28 @@ window.BytePlayer = (() => {
         await playAudioUrlWithTimeout(track.streamUrl, 7000);
       } else if (track.source === 'itunes-meta') {
         badgeEl.textContent = 'LOADING AUDIO...';
-        const directUrl = await resolveDirectAudioStream(track.title, track.artist);
+
+        // 1. Try 320kbps AAC direct stream first
+        let directUrl = await resolveDirectAudioStream(track.title, track.artist);
+        if (attemptId !== state.playAttemptId) return;
+
+        // 2. Otherwise resolve direct M4A/audio stream client-side (keeps Screen-Off & PiP active!)
+        if (!directUrl) {
+          directUrl = await resolveClientAudioStream(`${track.title} ${track.artist} official audio`);
+        }
         if (attemptId !== state.playAttemptId) return;
 
         if (directUrl) {
-          track.streamUrl = directUrl;
-          badgeEl.textContent = '320KBPS AAC • LOCK-SCREEN';
-          await playAudioUrlWithTimeout(track.streamUrl, 7000);
+          try {
+            track.streamUrl = directUrl;
+            badgeEl.textContent = 'OFFICIAL AUDIO • LOCK-SCREEN';
+            await playAudioUrlWithTimeout(track.streamUrl, 7500);
+          } catch (_) {
+            const ytHits = await searchYoutubeTracks(`${track.title} ${track.artist} official audio`, state.ytApiKey);
+            if (attemptId !== state.playAttemptId) return;
+            if (!ytHits.length) throw new Error('No playable source');
+            await startYoutubePlayer(ytHits[0].id, badgeEl);
+          }
         } else {
           const ytHits = await searchYoutubeTracks(`${track.title} ${track.artist} official audio`, state.ytApiKey);
           if (attemptId !== state.playAttemptId) return;
