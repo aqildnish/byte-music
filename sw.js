@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bytemusic-v20';
+const CACHE_NAME = 'bytemusic-v21';
 const ASSETS = [
   './',
   './index.html',
