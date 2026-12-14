@@ -1,5 +1,5 @@
 window.BytePlayer = (() => {
-  const { FALLBACK_COVER, fetchHdArtwork, searchOfficialTracks } = window.ByteAPI;
+  const { FALLBACK_COVER, fetchHdArtwork, searchOfficialTracks, searchYoutubeTracks } = window.ByteAPI;
   const ByteLyrics = window.ByteLyrics;
 
   const SILENT_WAV =
@@ -94,23 +94,18 @@ window.BytePlayer = (() => {
     });
   }
 
-  function teardownYoutubePlayer() {
+  // Stop & hide YouTube iframe without destroying the player instance (keeps iOS playback reliable)
+  function hideYoutubePlayer() {
     stopYtProgressLoop();
     state.ytPendingId = null;
-    if (state.ytPlayer) {
+    if (state.ytReady && state.ytPlayer) {
       try { state.ytPlayer.stopVideo(); } catch (_) {}
-      try { state.ytPlayer.destroy(); } catch (_) {}
-      state.ytPlayer = null;
-      state.ytReady = false;
     }
-    const artBox = document.getElementById('sheet-art-box');
-    const oldHost = document.getElementById('yt-player-host');
-    if (oldHost) oldHost.remove();
-
-    const freshHost = document.createElement('div');
-    freshHost.id = 'yt-player-host';
-    freshHost.className = 'hidden absolute inset-0 z-20 w-full h-full';
-    artBox.appendChild(freshHost);
+    const hostEl = document.getElementById('yt-player-host');
+    if (hostEl) {
+      hostEl.classList.add('hidden');
+      hostEl.style.pointerEvents = 'none';
+    }
   }
 
   async function ensureYtPlayer() {
@@ -124,16 +119,19 @@ window.BytePlayer = (() => {
     return new Promise((resolve) => {
       if (state.ytPlayer) return resolve(state.ytReady);
       state.ytPlayer = new YT.Player('yt-player-host', {
+        host: 'https://www.youtube-nocookie.com',
         height: '100%',
         width: '100%',
         playerVars: {
           autoplay: 1,
           controls: 1,
+          enablejsapi: 1,
           fs: 1,
           modestbranding: 1,
           playsinline: 1,
           rel: 0,
-          origin: window.location.origin
+          origin: window.location.origin,
+          widget_referrer: window.location.href
         },
         events: {
           onReady: () => {
@@ -164,8 +162,8 @@ window.BytePlayer = (() => {
           },
           onError: () => {
             if (state.activeEngine === 'youtube') {
-              toast('YouTube track unavailable—skipping');
-              setTimeout(playNext, 900);
+              toast('YouTube embed restricted—tap Video or skip');
+              setYtVisualMode('video');
             }
           }
         }
@@ -266,6 +264,9 @@ window.BytePlayer = (() => {
     syncStageVisibility();
     badgeEl.textContent = 'YOUTUBE • SCREEN ON';
 
+    const hostEl = document.getElementById('yt-player-host');
+    if (hostEl) hostEl.classList.remove('hidden');
+
     if (state.ytReady && state.ytPlayer) {
       state.ytPlayer.setVolume(Math.round(audio.volume * 100));
       state.ytPlayer.loadVideoById(videoId);
@@ -289,7 +290,24 @@ window.BytePlayer = (() => {
     const attemptId = ++state.playAttemptId;
     activateIosPlaybackSession();
 
-    teardownYoutubePlayer();
+    const badgeEl = document.getElementById('audio-badge');
+
+    // Direct YouTube path first so iOS preserves the tap gesture synchronously
+    if (track.source === 'youtube') {
+      state.activeEngine = 'youtube';
+      setupMediaSession(track);
+      updatePlayerUI(track);
+      ByteLyrics.loadForTrack(track, seekToSeconds);
+      saveToRecent(track);
+      notifyUI();
+      await startYoutubePlayer(track.id, badgeEl);
+      state.isPlaying = true;
+      updatePlayStateUI();
+      return;
+    }
+
+    // Official Music path (320kbps AAC + Lock-Screen + Floating PiP)
+    hideYoutubePlayer();
     state.activeEngine = 'audio';
     syncStageVisibility();
 
@@ -316,26 +334,26 @@ window.BytePlayer = (() => {
     }
     saveToRecent(track);
 
-    const badgeEl = document.getElementById('audio-badge');
     try {
-      // 1. Official 320kbps AAC (Full Lock-Screen + Floating PiP)
       if (track.streamUrl) {
         badgeEl.textContent = '320KBPS AAC • LOCK-SCREEN';
         await playAudioUrlWithTimeout(track.streamUrl, 7000);
-      }
-      // 2. Chart / Artist / Album track -> resolve Official 320kbps AAC stream
-      else if (track.source === 'itunes-meta') {
+      } else if (track.source === 'itunes-meta') {
         badgeEl.textContent = 'LOADING 320KBPS AAC...';
         const matches = await searchOfficialTracks(`${track.title} ${track.artist}`);
         if (attemptId !== state.playAttemptId) return;
-        if (!matches.length || !matches[0].streamUrl) throw new Error('No stream');
-        track.streamUrl = matches[0].streamUrl;
-        badgeEl.textContent = '320KBPS AAC • LOCK-SCREEN';
-        await playAudioUrlWithTimeout(track.streamUrl, 7000);
-      }
-      // 3. YouTube Audio -> Direct YOUTUBE • SCREEN ON playback (never guesses studio audio)
-      else if (track.source === 'youtube') {
-        await startYoutubePlayer(track.id, badgeEl);
+
+        if (matches.length && matches[0].streamUrl) {
+          track.streamUrl = matches[0].streamUrl;
+          badgeEl.textContent = '320KBPS AAC • LOCK-SCREEN';
+          await playAudioUrlWithTimeout(track.streamUrl, 7000);
+        } else {
+          // If song is not in 320kbps catalog (e.g. Western/K-Pop/J-Pop chart track), fall back cleanly to YouTube
+          const ytHits = await searchYoutubeTracks(`${track.title} ${track.artist} official audio`, state.ytApiKey);
+          if (attemptId !== state.playAttemptId) return;
+          if (!ytHits.length) throw new Error('No playable source');
+          await startYoutubePlayer(ytHits[0].id, badgeEl);
+        }
       }
 
       if (attemptId !== state.playAttemptId) return;
@@ -417,7 +435,7 @@ window.BytePlayer = (() => {
       if (!state.queue.length) {
         state.currentIndex = -1;
         audio.pause();
-        teardownYoutubePlayer();
+        hideYoutubePlayer();
       } else {
         state.currentIndex = idx % state.queue.length;
         startCurrentTrack();
