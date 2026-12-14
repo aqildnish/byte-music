@@ -5,7 +5,7 @@ window.BytePlayer = (() => {
   const SILENT_WAV =
     'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
-  const PIPED_INSTANCES = [
+  const FALLBACK_PIPED_INSTANCES = [
     'https://pipedapi.kavin.rocks',
     'https://api.piped.private.coffee',
     'https://pipedapi.adminforge.de',
@@ -19,6 +19,13 @@ window.BytePlayer = (() => {
     'https://yewtu.be',
     'https://invidious.jing.rocks'
   ];
+
+  const PENCARI_MUSIC_BASES = [
+    'https://stream1.pencarimovie.com/music',
+    'https://stream.pencarimovie.com/music'
+  ];
+
+  let cachedLivePiped = null;
 
   const state = {
     enginePref: localStorage.getItem('bytemusic_engine') || 'hybrid',
@@ -283,30 +290,6 @@ window.BytePlayer = (() => {
       clearTimeout(timer);
     }
   }
-
-  // Resolves a PURE direct audio stream URL (M4A/MP3/Opus) for HTML5 <audio>
-  // Never opens a video iframe so Lock-Screen & PiP always work!
-  const FALLBACK_PIPED_INSTANCES = [
-    'https://pipedapi.kavin.rocks',
-    'https://api.piped.private.coffee',
-    'https://pipedapi.adminforge.de',
-    'https://pipedapi.leptons.xyz',
-    'https://pipedapi.drgns.space'
-  ];
-
-  const INVIDIOUS_INSTANCES = [
-    'https://inv.nadeko.net',
-    'https://invidious.nerdvpn.de',
-    'https://yewtu.be',
-    'https://invidious.jing.rocks'
-  ];
-
-  const PENCARI_MUSIC_BASES = [
-    'https://stream1.pencarimovie.com/music',
-    'https://stream.pencarimovie.com/music'
-  ];
-
-  let cachedLivePiped = null;
 
   async function getLivePipedInstances() {
     if (cachedLivePiped && cachedLivePiped.length) return cachedLivePiped;
