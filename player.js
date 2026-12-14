@@ -1,5 +1,5 @@
 window.BytePlayer = (() => {
-  const { FALLBACK_COVER, fetchHdArtwork, resolveDirectAudioStream, searchYoutubeTracks } = window.ByteAPI;
+  const { FALLBACK_COVER, fetchHdArtwork, searchOfficialTracks, searchYoutubeTracks } = window.ByteAPI;
   const ByteLyrics = window.ByteLyrics;
 
   const SILENT_WAV =
@@ -338,23 +338,22 @@ window.BytePlayer = (() => {
       if (track.streamUrl) {
         badgeEl.textContent = '320KBPS AAC • LOCK-SCREEN';
         await playAudioUrlWithTimeout(track.streamUrl, 7000);
-      } 
-    } else if (track.source === 'itunes-meta') {
-        badgeEl.textContent = 'LOADING AUDIO...';
-        const directUrl = await resolveDirectAudioStream(track.title, track.artist);
+      } else if (track.source === 'itunes-meta') {
+        badgeEl.textContent = 'LOADING 320KBPS AAC...';
+        const matches = await searchOfficialTracks(`${track.title} ${track.artist}`);
         if (attemptId !== state.playAttemptId) return;
 
-        if (directUrl) {
-          track.streamUrl = directUrl;
+        if (matches.length && matches[0].streamUrl) {
+          track.streamUrl = matches[0].streamUrl;
           badgeEl.textContent = '320KBPS AAC • LOCK-SCREEN';
           await playAudioUrlWithTimeout(track.streamUrl, 7000);
         } else {
+          // If song is not in 320kbps catalog (e.g. Western/K-Pop/J-Pop chart track), fall back cleanly to YouTube
           const ytHits = await searchYoutubeTracks(`${track.title} ${track.artist} official audio`, state.ytApiKey);
           if (attemptId !== state.playAttemptId) return;
           if (!ytHits.length) throw new Error('No playable source');
           await startYoutubePlayer(ytHits[0].id, badgeEl);
         }
-      }
       }
 
       if (attemptId !== state.playAttemptId) return;
