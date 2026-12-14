@@ -9,11 +9,11 @@
   <meta name="theme-color" content="#000000" />
   <title>ByteMusic</title>
 
-  <link rel="manifest" href="manifest.json?v=19" />
+  <link rel="manifest" href="manifest.json?v=21" />
   <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='%23ff2d55'/><stop offset='100%' stop-color='%23c8102e'/></linearGradient></defs><rect width='180' height='180' rx='40' fill='url(%23g)'/><path d='M68 122V58l54-12v64' fill='none' stroke='%23fff' stroke-width='11' stroke-linecap='round' stroke-linejoin='round'/><circle cx='56' cy='122' r='14' fill='%23fff'/><circle cx='110' cy='110' r='14' fill='%23fff'/></svg>" />
 
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="style.css?v=19" />
+  <link rel="stylesheet" href="style.css?v=21" />
 </head>
 <body class="bg-black text-white antialiased selection:bg-[#fa243c] selection:text-white">
 
@@ -23,8 +23,8 @@
   <!-- Main Scrollable Content -->
   <main id="app-scroll" class="min-h-screen pb-40 pt-[max(1.25rem,env(safe-area-inset-top))]">
 
-    <!-- 1. HOME VIEW -->
-    <section id="view-home" class="px-5 space-y-7">
+    <!-- 1. UNIFIED HOME + SEARCH VIEW -->
+    <section id="view-home" class="px-5 space-y-6">
       <header class="flex items-center justify-between pt-2">
         <h1 class="text-[34px] font-bold tracking-tight">Home</h1>
         <div class="flex items-center gap-2">
@@ -40,63 +40,14 @@
         </div>
       </header>
 
-      <!-- Diverse Live Charts: Top Picks for You -->
+      <!-- Search Bar Directly Below Home -->
       <div class="space-y-3">
-        <div class="flex items-center justify-between">
-          <div>
-            <h2 class="text-xl font-bold tracking-tight">Top Picks for You</h2>
-            <p class="text-xs text-zinc-400">Malaysia • Global • K-Pop • Pop • Billboard</p>
-          </div>
-          <button id="btn-refresh-picks" class="text-xs font-semibold text-[#fa243c] active:opacity-70">Refresh</button>
-        </div>
-        <div id="home-picks-list" class="flex gap-4 overflow-x-auto no-scrollbar pb-1">
-          <div class="flex-shrink-0 w-64 h-72 rounded-2xl bg-zinc-900/90 border border-white/10 p-4 flex flex-col justify-end animate-pulse">
-            <div class="h-5 w-36 bg-white/10 rounded mb-2"></div>
-            <div class="h-3.5 w-24 bg-white/10 rounded"></div>
-          </div>
-          <div class="flex-shrink-0 w-64 h-72 rounded-2xl bg-zinc-900/90 border border-white/10 p-4 flex flex-col justify-end animate-pulse">
-            <div class="h-5 w-40 bg-white/10 rounded mb-2"></div>
-            <div class="h-3.5 w-28 bg-white/10 rounded"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Recently Played -->
-      <div id="home-recent-section" class="space-y-3 hidden">
-        <div class="flex items-center justify-between">
-          <h2 class="text-xl font-bold tracking-tight">Recently Played</h2>
-          <button id="btn-clear-recent" class="text-xs font-medium text-[#fa243c]">Clear</button>
-        </div>
-        <div id="home-recent-grid" class="grid grid-cols-2 gap-3.5"></div>
-      </div>
-
-      <!-- Developer Footer Card -->
-      <div id="home-dev-banner" class="p-4 rounded-2xl bg-zinc-900/70 border border-white/10 flex items-center justify-between cursor-pointer active:bg-zinc-900 transition">
-        <div class="flex items-center gap-3 min-w-0">
-          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-[#fa243c] to-purple-700 flex items-center justify-center font-extrabold text-sm flex-shrink-0">
-            BM
-          </div>
-          <div class="min-w-0">
-            <p class="text-sm font-bold text-white truncate">ByteMusic Web Player</p>
-            <p class="text-xs text-zinc-400 truncate">Crafted by Aqil Danish • Tap to learn more</p>
-          </div>
-        </div>
-        <svg class="w-4 h-4 text-zinc-500 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
-        </svg>
-      </div>
-    </section>
-
-    <!-- 2. SEARCH VIEW -->
-    <section id="view-search" class="px-5 space-y-5 hidden">
-      <header class="pt-2 space-y-3">
-        <h1 class="text-[34px] font-bold tracking-tight">Search</h1>
         <div class="flex items-center gap-2.5">
           <div class="relative flex-1">
             <svg class="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
             </svg>
-            <input id="search-input" type="search" placeholder="Artists, Songs, Lyrics, or Live"
+            <input id="search-input" type="search" placeholder="Artists, Songs, Lyrics, or YouTube"
               class="w-full bg-[#1c1c1e] text-white placeholder-zinc-400 text-[15px] rounded-[12px] pl-10 pr-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#fa243c]/60 transition" />
           </div>
           <button id="btn-search-cancel" class="hidden text-[15px] font-medium text-[#fa243c] px-1">Cancel</button>
@@ -107,60 +58,71 @@
           <button data-filter="official" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10 transition flex-shrink-0">Official Music</button>
           <button data-filter="youtube" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10 transition flex-shrink-0">YouTube Audio</button>
         </div>
-      </header>
-
-      <!-- Browse Categories with Live Artwork -->
-      <div id="browse-categories" class="space-y-3">
-        <h2 class="text-lg font-bold tracking-tight">Browse Categories</h2>
-        <div id="browse-categories-grid" class="grid grid-cols-2 gap-3">
-          <button data-q="Top Global Hits 2026" data-cat-idx="0" class="cat-card relative h-28 rounded-2xl overflow-hidden bg-gradient-to-br from-[#fa243c] to-[#9b111e] p-3.5 text-left flex flex-col justify-end shadow-lg active:scale-95 transition">
-            <img class="cat-cover absolute inset-0 w-full h-full object-cover opacity-80 hidden" alt="" />
-            <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent"></div>
-            <span class="relative z-10 font-extrabold text-[15px] leading-tight drop-shadow">Global Hits</span>
-          </button>
-
-          <button data-q="Malaysia Top Hits Melayu" data-cat-idx="1" class="cat-card relative h-28 rounded-2xl overflow-hidden bg-gradient-to-br from-amber-500 to-red-700 p-3.5 text-left flex flex-col justify-end shadow-lg active:scale-95 transition">
-            <img class="cat-cover absolute inset-0 w-full h-full object-cover opacity-80 hidden" alt="" />
-            <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent"></div>
-            <span class="relative z-10 font-extrabold text-[15px] leading-tight drop-shadow">Malaysia Top</span>
-          </button>
-
-          <button data-q="K-Pop Hits 2026" data-cat-idx="2" class="cat-card relative h-28 rounded-2xl overflow-hidden bg-gradient-to-br from-fuchsia-600 to-purple-900 p-3.5 text-left flex flex-col justify-end shadow-lg active:scale-95 transition">
-            <img class="cat-cover absolute inset-0 w-full h-full object-cover opacity-80 hidden" alt="" />
-            <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent"></div>
-            <span class="relative z-10 font-extrabold text-[15px] leading-tight drop-shadow">K-Pop</span>
-          </button>
-
-          <button data-q="Billboard Pop Hits" data-cat-idx="3" class="cat-card relative h-28 rounded-2xl overflow-hidden bg-gradient-to-br from-sky-500 to-indigo-800 p-3.5 text-left flex flex-col justify-end shadow-lg active:scale-95 transition">
-            <img class="cat-cover absolute inset-0 w-full h-full object-cover opacity-80 hidden" alt="" />
-            <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent"></div>
-            <span class="relative z-10 font-extrabold text-[15px] leading-tight drop-shadow">Billboard Pop</span>
-          </button>
-
-          <button data-q="R&B Soul Chill" data-cat-idx="4" class="cat-card relative h-28 rounded-2xl overflow-hidden bg-gradient-to-br from-emerald-500 to-teal-900 p-3.5 text-left flex flex-col justify-end shadow-lg active:scale-95 transition">
-            <img class="cat-cover absolute inset-0 w-full h-full object-cover opacity-80 hidden" alt="" />
-            <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent"></div>
-            <span class="relative z-10 font-extrabold text-[15px] leading-tight drop-shadow">R&amp;B / Chill</span>
-          </button>
-
-          <button data-q="Live Acoustic Sessions" data-cat-idx="5" class="cat-card relative h-28 rounded-2xl overflow-hidden bg-gradient-to-br from-rose-500 to-zinc-900 p-3.5 text-left flex flex-col justify-end shadow-lg active:scale-95 transition">
-            <img class="cat-cover absolute inset-0 w-full h-full object-cover opacity-80 hidden" alt="" />
-            <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent"></div>
-            <span class="relative z-10 font-extrabold text-[15px] leading-tight drop-shadow">Live &amp; Acoustic</span>
-          </button>
-        </div>
       </div>
 
-      <div id="search-status" class="text-xs text-zinc-400 hidden"></div>
-      <div id="search-results" class="space-y-6"></div>
+      <!-- Inline Search Results (Shown while searching) -->
+      <div id="home-search-panel" class="hidden space-y-5">
+        <div id="search-status" class="text-xs text-zinc-400 hidden"></div>
+        <div id="search-results" class="space-y-6"></div>
+      </div>
+
+      <!-- Default Home Content (Hidden while searching) -->
+      <div id="home-default-content" class="space-y-7">
+        <!-- Curated Chart & Genre Cards (Replaces Top Picks) -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-xl font-bold tracking-tight">Top Picks for You</h2>
+              <p class="text-xs text-zinc-400">Live charts • Tap any card to open playlist</p>
+            </div>
+            <button id="btn-refresh-picks" class="text-xs font-semibold text-[#fa243c] active:opacity-70">Refresh</button>
+          </div>
+          <div id="home-picks-list" class="flex gap-4 overflow-x-auto no-scrollbar pb-1">
+            <div class="flex-shrink-0 w-60 h-72 rounded-2xl bg-zinc-900/90 border border-white/10 p-4 flex flex-col justify-end animate-pulse">
+              <div class="h-5 w-36 bg-white/10 rounded mb-2"></div>
+              <div class="h-3.5 w-24 bg-white/10 rounded"></div>
+            </div>
+            <div class="flex-shrink-0 w-60 h-72 rounded-2xl bg-zinc-900/90 border border-white/10 p-4 flex flex-col justify-end animate-pulse">
+              <div class="h-5 w-40 bg-white/10 rounded mb-2"></div>
+              <div class="h-3.5 w-28 bg-white/10 rounded"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recently Played -->
+        <div id="home-recent-section" class="space-y-3 hidden">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xl font-bold tracking-tight">Recently Played</h2>
+            <button id="btn-clear-recent" class="text-xs font-medium text-[#fa243c]">Clear</button>
+          </div>
+          <div id="home-recent-grid" class="grid grid-cols-2 gap-3.5"></div>
+        </div>
+
+        <!-- Developer Footer Card -->
+        <div id="home-dev-banner" class="p-4 rounded-2xl bg-zinc-900/70 border border-white/10 flex items-center justify-between cursor-pointer active:bg-zinc-900 transition">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-[#fa243c] to-purple-700 flex items-center justify-center font-extrabold text-sm flex-shrink-0">
+              BM
+            </div>
+            <div class="min-w-0">
+              <p class="text-sm font-bold text-white truncate">ByteMusic Web Player</p>
+              <p class="text-xs text-zinc-400 truncate">Crafted by Aqil Danish • Tap to learn more</p>
+            </div>
+          </div>
+          <svg class="w-4 h-4 text-zinc-500 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+          </svg>
+        </div>
+      </div>
     </section>
 
-    <!-- 3. LIBRARY VIEW -->
+    <!-- 2. LIBRARY VIEW (With Custom Playlist Cards) -->
     <section id="view-library" class="px-5 space-y-6 hidden">
       <header class="pt-2 flex items-center justify-between">
         <h1 class="text-[34px] font-bold tracking-tight">Library</h1>
-        <button id="btn-play-all-liked" class="hidden px-3.5 py-1.5 rounded-full bg-[#fa243c] text-xs font-semibold text-white active:scale-95 transition">
-          Play All
+        <button id="btn-new-playlist" class="px-3.5 py-1.5 rounded-full bg-[#fa243c] text-xs font-semibold text-white flex items-center gap-1 active:scale-95 transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+          New Playlist
         </button>
       </header>
 
@@ -192,13 +154,58 @@
         </button>
       </div>
 
+      <!-- Custom Playlists Grid -->
       <div class="space-y-3">
-        <h2 class="text-lg font-bold tracking-tight">Favorites</h2>
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-bold tracking-tight">Your Playlists</h2>
+          <span id="playlist-total-count" class="text-xs text-zinc-400">0 playlists</span>
+        </div>
+        <div id="library-playlists-grid" class="grid grid-cols-2 gap-3.5"></div>
+      </div>
+
+      <!-- Favorite Songs Grid -->
+      <div class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-bold tracking-tight">Favorites</h2>
+          <button id="btn-play-all-liked" class="hidden text-xs font-semibold text-[#fa243c]">Play All</button>
+        </div>
         <div id="library-grid" class="grid grid-cols-2 gap-3.5"></div>
       </div>
     </section>
 
-    <!-- 4. ARTIST PROFILE VIEW (Singles, Albums & Top Songs) -->
+    <!-- 3. CURATED CHART / PLAYLIST DETAIL VIEW -->
+    <section id="view-playlist" class="px-5 pt-3 space-y-6 hidden">
+      <div class="flex items-center justify-between">
+        <button id="btn-playlist-back" class="px-3 py-1.5 rounded-full bg-zinc-900 border border-white/10 text-xs font-semibold text-white flex items-center gap-1 active:scale-95 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          Back
+        </button>
+        <div class="flex items-center gap-2">
+          <span id="playlist-badge" class="px-2.5 py-1 rounded-full bg-white/10 text-[10px] font-bold uppercase tracking-wider text-zinc-300">Chart</span>
+          <button id="btn-delete-playlist" class="hidden px-2.5 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-[10px] font-bold uppercase tracking-wider text-rose-400 active:scale-95 transition">
+            Delete
+          </button>
+        </div>
+      </div>
+
+      <div class="flex flex-col items-center text-center space-y-3">
+        <div id="playlist-cover-box" class="w-52 h-52 rounded-2xl overflow-hidden bg-zinc-900 border border-white/10 shadow-2xl relative">
+          <img id="playlist-detail-cover" src="" alt="" class="w-full h-full object-cover" />
+        </div>
+        <div class="space-y-1 max-w-xs">
+          <h1 id="playlist-detail-title" class="text-2xl font-extrabold leading-tight">Playlist Title</h1>
+          <p id="playlist-detail-subtitle" class="text-xs text-zinc-400">Updated live • ByteMusic</p>
+        </div>
+        <button id="btn-playlist-play-all" class="px-6 py-2.5 rounded-full bg-[#fa243c] text-xs font-bold text-white flex items-center gap-1.5 shadow-lg active:scale-95 transition">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          Play All
+        </button>
+      </div>
+
+      <div id="playlist-tracks-list" class="divide-y divide-white/10"></div>
+    </section>
+
+    <!-- 4. ARTIST PROFILE VIEW -->
     <section id="view-artist" class="hidden pb-10">
       <div class="relative h-64 w-full bg-zinc-900 overflow-hidden">
         <img id="artist-hero-img" src="" alt="" class="w-full h-full object-cover opacity-70" />
@@ -224,13 +231,11 @@
       <div id="artist-loading" class="px-5 py-10 text-center text-xs text-zinc-400">Loading artist discography...</div>
 
       <div id="artist-content" class="px-5 pt-5 space-y-7 hidden">
-        <!-- Top Songs -->
         <div class="space-y-2">
           <h2 class="text-lg font-bold tracking-tight">Top Songs</h2>
           <div id="artist-top-songs" class="divide-y divide-white/10"></div>
         </div>
 
-        <!-- Albums & Singles -->
         <div class="space-y-3">
           <h2 class="text-lg font-bold tracking-tight">Albums &amp; Singles</h2>
           <div id="artist-albums-grid" class="grid grid-cols-2 gap-3.5"></div>
@@ -295,18 +300,14 @@
     </div>
   </div>
 
-  <!-- Bottom Tab Bar (3 Clean Tabs: Home, Search, Library) -->
+  <!-- Clean 2-Tab Bottom Navigation Bar (Home & Library) -->
   <nav class="fixed bottom-0 inset-x-0 z-30 bg-[#0d0d0f]/90 backdrop-blur-2xl border-t border-white/10 pb-[env(safe-area-inset-bottom)]">
     <div class="h-14 flex items-center justify-around">
-      <button data-tab="home" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-[#fa243c] w-24">
+      <button data-tab="home" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-[#fa243c] w-32">
         <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
         <span class="text-[10px] font-medium">Home</span>
       </button>
-      <button data-tab="search" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-zinc-500 w-24">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-        <span class="text-[10px] font-medium">Search</span>
-      </button>
-      <button data-tab="library" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-zinc-500 w-24">
+      <button data-tab="library" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-zinc-500 w-32">
         <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
         <span class="text-[10px] font-medium">Library</span>
       </button>
@@ -317,7 +318,6 @@
   <div id="player-sheet" class="fixed inset-0 z-50 bg-black flex flex-col justify-between px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] overflow-hidden">
     <div class="mesh-bg"></div>
 
-    <!-- Top Drag Handle & PiP Button -->
     <div class="relative z-10 flex items-center justify-between pt-1 pb-2">
       <div class="w-9"></div>
       <div id="sheet-drag-handle" class="flex-1 flex justify-center py-2 cursor-pointer">
@@ -331,7 +331,6 @@
       </button>
     </div>
 
-    <!-- Compact Header (Visible when Lyrics or Queue is open) -->
     <div id="sheet-compact-header" class="relative z-10 hidden flex items-center justify-between gap-3 py-2">
       <div class="flex items-center gap-3 min-w-0 flex-1">
         <img id="compact-cover" src="" alt="" class="w-12 h-12 rounded-xl object-cover shadow-lg bg-zinc-800 flex-shrink-0" />
@@ -345,10 +344,8 @@
       </button>
     </div>
 
-    <!-- Center Dynamic Stage -->
     <div class="relative z-10 flex-1 flex flex-col justify-center min-h-0 my-1">
       <div id="stage-art" class="flex flex-col items-center justify-center h-full gap-3">
-        <!-- Art / Video Mode Switcher (Visible for YouTube tracks) -->
         <div id="yt-visual-toggle" class="hidden inline-flex items-center p-0.5 rounded-full bg-white/10 backdrop-blur-md border border-white/10 text-[11px] font-bold">
           <button id="btn-visual-art" class="px-3.5 py-1 rounded-full bg-white text-black transition">Album Art</button>
           <button id="btn-visual-video" class="px-3.5 py-1 rounded-full text-white/75 transition">Video</button>
@@ -398,7 +395,6 @@
       </div>
     </div>
 
-    <!-- Bottom Controls -->
     <div class="relative z-10 space-y-4">
       <div id="sheet-standard-meta" class="flex items-center justify-between gap-3">
         <div class="min-w-0 flex-1">
@@ -453,7 +449,7 @@
     </div>
   </div>
 
-  <!-- Track Action Bottom Sheet (Play Next, Add to Queue, Favorite, Go to Artist) -->
+  <!-- Track Action Bottom Sheet (Play Next, Add to Queue, Add to Playlist, Favorite, Go to Artist) -->
   <div id="track-action-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end justify-center p-4">
     <div class="w-full max-w-md rounded-3xl bg-[#1c1c1e] border border-white/10 p-5 space-y-4">
       <div class="flex items-center gap-3 pb-3 border-b border-white/10">
@@ -473,6 +469,10 @@
           <svg class="w-5 h-5 text-zinc-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
           Add to Queue
         </button>
+        <button id="action-add-playlist" class="w-full py-3 flex items-center gap-3 text-left text-white active:opacity-70">
+          <svg class="w-5 h-5 text-zinc-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/></svg>
+          Add to a Playlist...
+        </button>
         <button id="action-toggle-fav" class="w-full py-3 flex items-center gap-3 text-left text-white active:opacity-70">
           <svg class="w-5 h-5 text-[#fa243c]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
           <span id="action-fav-label">Add to Favorites</span>
@@ -487,6 +487,26 @@
     </div>
   </div>
 
+  <!-- Create Playlist / Pick Playlist Modal -->
+  <div id="playlist-picker-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-lg flex items-center justify-center p-5">
+    <div class="w-full max-w-sm rounded-3xl bg-[#1c1c1e] border border-white/10 p-5 space-y-4 max-h-[80vh] flex flex-col">
+      <div class="flex items-center justify-between">
+        <h3 id="playlist-modal-heading" class="text-base font-bold">Add to Playlist</h3>
+        <button id="btn-close-playlist-picker" class="text-xs font-semibold text-[#fa243c]">Close</button>
+      </div>
+
+      <div class="flex gap-2">
+        <input id="new-playlist-name-input" type="text" placeholder="New playlist name..."
+          class="flex-1 bg-zinc-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-[#fa243c]" />
+        <button id="btn-create-playlist-confirm" class="px-3.5 py-2 rounded-xl bg-[#fa243c] text-xs font-bold text-white active:scale-95 transition">
+          Create
+        </button>
+      </div>
+
+      <div id="playlist-picker-list" class="flex-1 overflow-y-auto no-scrollbar divide-y divide-white/10 text-xs"></div>
+    </div>
+  </div>
+
   <!-- About ByteMusic Modal -->
   <div id="about-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-lg flex items-center justify-center p-5">
     <div class="w-full max-w-sm rounded-3xl bg-[#1c1c1e] border border-white/10 p-6 space-y-5 text-center">
@@ -495,10 +515,10 @@
       </div>
       <div class="space-y-1">
         <h3 class="text-xl font-extrabold tracking-tight">ByteMusic</h3>
-        <p class="text-xs font-semibold uppercase tracking-widest text-[#fa243c]">Version 19 • Progressive Web App</p>
+        <p class="text-xs font-semibold uppercase tracking-widest text-[#fa243c]">Version 21 • Progressive Web App</p>
       </div>
       <p class="text-xs text-zinc-300 leading-relaxed">
-        An Apple Music–inspired progressive web music player engineered for mobile Safari &amp; Lock Screen playback, featuring 320kbps AAC audio, live time-synced lyrics, artist discographies, and floating Picture-in-Picture.
+        An Apple Music–inspired progressive web music player engineered for mobile Safari &amp; Lock Screen playback, featuring 320kbps AAC audio, live time-synced lyrics, artist discographies, custom playlists, and floating Picture-in-Picture.
       </p>
       <div class="p-3.5 rounded-2xl bg-black/40 border border-white/10 space-y-1">
         <p class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">Designed &amp; Developed By</p>
@@ -545,7 +565,7 @@
       </div>
 
       <button id="btn-force-update" class="w-full py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-white active:bg-white/20 transition">
-        Reload &amp; Clear App Cache (v19)
+        Reload &amp; Clear App Cache (v21)
       </button>
       <button id="btn-close-settings" class="w-full py-2.5 rounded-xl bg-[#fa243c] font-semibold text-sm">Done</button>
     </div>
@@ -553,9 +573,9 @@
 
   <div id="toast" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-800/95 border border-white/10 text-xs font-medium text-white shadow-xl opacity-0 pointer-events-none transition-opacity duration-300"></div>
 
-  <script src="api.js?v=19"></script>
-  <script src="lyrics.js?v=20"></script>
-  <script src="player.js?v=20"></script>
-  <script src="ui.js?v=19"></script>
+  <script src="api.js?v=21"></script>
+  <script src="lyrics.js?v=21"></script>
+  <script src="player.js?v=21"></script>
+  <script src="ui.js?v=21"></script>
 </body>
 </html>
