@@ -1,9 +1,24 @@
 window.BytePlayer = (() => {
-  const { FALLBACK_COVER, fetchHdArtwork, resolveDirectAudioStream, searchYoutubeTracks } = window.ByteAPI;
+  const { FALLBACK_COVER, fetchHdArtwork, resolveDirectAudioStream } = window.ByteAPI;
   const ByteLyrics = window.ByteLyrics;
 
   const SILENT_WAV =
     'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+  const PIPED_INSTANCES = [
+    'https://pipedapi.kavin.rocks',
+    'https://api.piped.private.coffee',
+    'https://pipedapi.adminforge.de',
+    'https://pipedapi.leptons.xyz',
+    'https://pipedapi.drgns.space'
+  ];
+
+  const INVIDIOUS_INSTANCES = [
+    'https://inv.nadeko.net',
+    'https://invidious.nerdvpn.de',
+    'https://yewtu.be',
+    'https://invidious.jing.rocks'
+  ];
 
   const state = {
     enginePref: localStorage.getItem('bytemusic_engine') || 'hybrid',
@@ -94,7 +109,6 @@ window.BytePlayer = (() => {
     });
   }
 
-  // Stop & hide YouTube iframe without destroying the player instance (keeps iOS playback reliable)
   function hideYoutubePlayer() {
     stopYtProgressLoop();
     state.ytPendingId = null;
@@ -209,7 +223,7 @@ window.BytePlayer = (() => {
     }
   }
 
-  function playAudioUrlWithTimeout(url, timeoutMs = 6500) {
+  function playAudioUrlWithTimeout(url, timeoutMs = 7000) {
     return new Promise((resolve, reject) => {
       let settled = false;
       const timer = setTimeout(() => {
@@ -256,6 +270,122 @@ window.BytePlayer = (() => {
     });
   }
 
+  async function fetchJsonFast(url, ms = 4500) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch (_) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Resolves a PURE direct audio stream URL (M4A/MP3/Opus) for HTML5 <audio>
+  // Never opens a video iframe so Lock-Screen & PiP always work!
+  async function resolvePureAudioUrls(title, artist) {
+    const urls = [];
+    const primaryArtist = artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
+    const query = `${title} ${primaryArtist} official audio`.trim();
+
+    // 1. Try JioSaavn 320kbps AAC direct match first
+    const saavnDirect = await resolveDirectAudioStream(title, artist);
+    if (saavnDirect) urls.push(saavnDirect);
+
+    // 2. Find matching track ID via Piped or Invidious search, then extract audio-only stream
+    let matchedId = null;
+
+    // Race Piped search across healthy nodes
+    const pipedSearches = await Promise.all(
+      PIPED_INSTANCES.slice(0, 3).map((host) =>
+        fetchJsonFast(`${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`, 4200).then((data) => ({
+          host,
+          data
+        }))
+      )
+    );
+
+    for (const { data } of pipedSearches) {
+      const hit = (data?.items || []).find((i) => i.url?.includes('v='));
+      if (hit) {
+        matchedId = hit.url.split('v=')[1]?.split('&')[0];
+        if (matchedId) break;
+      }
+    }
+
+    // Fallback search via Invidious if Piped search didn't return an ID
+    if (!matchedId) {
+      const invSearches = await Promise.all(
+        INVIDIOUS_INSTANCES.slice(0, 2).map((host) =>
+          fetchJsonFast(`${host}/api/v1/search?q=${encodeURIComponent(query)}&type=video`, 4200)
+        )
+      );
+      for (const list of invSearches) {
+        if (Array.isArray(list) && list[0]?.videoId) {
+          matchedId = list[0].videoId;
+          break;
+        }
+      }
+    }
+
+    if (matchedId) {
+      // Extract direct M4A/Opus audio-only URLs from Piped stream endpoints
+      const streamResponses = await Promise.all(
+        PIPED_INSTANCES.map((host) =>
+          fetchJsonFast(`${host}/streams/${encodeURIComponent(matchedId)}`, 4800)
+        )
+      );
+
+      for (const stData of streamResponses) {
+        const streams = (stData?.audioStreams || []).filter((s) => s.url);
+        if (!streams.length) continue;
+
+        // Prefer MP4/M4A for iOS Safari native hardware playback + lock-screen stability
+        const mp4Sorted = streams
+          .filter((s) => (s.mimeType || '').includes('mp4'))
+          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+        const otherSorted = streams
+          .filter((s) => !(s.mimeType || '').includes('mp4'))
+          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+
+        [...mp4Sorted, ...otherSorted].forEach((s) => {
+          if (s.url && !urls.includes(s.url)) urls.push(s.url);
+        });
+        if (urls.length >= 3) break;
+      }
+
+      // Extract direct audio-only URLs from Invidious if needed
+      if (!urls.length) {
+        const invVideos = await Promise.all(
+          INVIDIOUS_INSTANCES.slice(0, 3).map((host) =>
+            fetchJsonFast(`${host}/api/v1/videos/${encodeURIComponent(matchedId)}`, 4800)
+          )
+        );
+        for (const vData of invVideos) {
+          const formats = (vData?.adaptiveFormats || []).filter(
+            (f) => f.url && (f.type || '').startsWith('audio/')
+          );
+          formats
+            .sort((a, b) => {
+              const aMp4 = (a.type || '').includes('mp4') ? 1 : 0;
+              const bMp4 = (b.type || '').includes('mp4') ? 1 : 0;
+              if (bMp4 !== aMp4) return bMp4 - aMp4;
+              return Number(b.bitrate || 0) - Number(a.bitrate || 0);
+            })
+            .forEach((f) => {
+              if (f.url && !urls.includes(f.url)) urls.push(f.url);
+            });
+          if (urls.length) break;
+        }
+      }
+    }
+
+    return urls;
+  }
+
   async function startYoutubePlayer(videoId, badgeEl) {
     audio.loop = false;
     audio.pause();
@@ -283,52 +413,6 @@ window.BytePlayer = (() => {
     await startCurrentTrack();
   }
 
-  async function resolveClientAudioStream(query) {
-    const pipedHosts = [
-      'https://pipedapi.kavin.rocks',
-      'https://api.piped.private.coffee',
-      'https://pipedapi.adminforge.de',
-      'https://pipedapi.leptons.xyz'
-    ];
-
-    for (const host of pipedHosts) {
-      try {
-        const sCtrl = new AbortController();
-        const sTimer = setTimeout(() => sCtrl.abort(), 4500);
-        const sRes = await fetch(`${host}/search?q=${encodeURIComponent(query)}&filter=music_songs`, {
-          signal: sCtrl.signal
-        });
-        clearTimeout(sTimer);
-        if (!sRes.ok) continue;
-
-        const sData = await sRes.json();
-        const hit = (sData?.items || []).find((i) => i.url?.includes('v='));
-        const vid = hit?.url?.split('v=')[1]?.split('&')[0];
-        if (!vid) continue;
-
-        const stCtrl = new AbortController();
-        const stTimer = setTimeout(() => stCtrl.abort(), 5000);
-        const stRes = await fetch(`${host}/streams/${encodeURIComponent(vid)}`, { signal: stCtrl.signal });
-        clearTimeout(stTimer);
-        if (!stRes.ok) continue;
-
-        const stData = await stRes.json();
-        const streams = (stData?.audioStreams || []).filter((s) => s.url);
-        if (!streams.length) continue;
-
-        // Prefer MP4/M4A (native iOS Safari hardware decode + lock-screen support)
-        const best =
-          streams
-            .filter((s) => (s.mimeType || '').includes('mp4'))
-            .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0] ||
-          streams.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
-
-        if (best?.url) return best.url;
-      } catch (_) {}
-    }
-    return null;
-  }
-  
   async function startCurrentTrack() {
     const track = getCurrentTrack();
     if (!track) return;
@@ -338,7 +422,7 @@ window.BytePlayer = (() => {
 
     const badgeEl = document.getElementById('audio-badge');
 
-    // Direct YouTube path first so iOS preserves the tap gesture synchronously
+    // 1. YOUTUBE TRACKS (Explicitly from YouTube section/mode)
     if (track.source === 'youtube') {
       state.activeEngine = 'youtube';
       setupMediaSession(track);
@@ -352,7 +436,7 @@ window.BytePlayer = (() => {
       return;
     }
 
-    // Official Music path (320kbps AAC + Lock-Screen + Floating PiP)
+    // 2. OFFICIAL MUSIC AUDIO (Pure HTML5 <audio> ONLY — Never switches to YouTube Video!)
     hideYoutubePlayer();
     state.activeEngine = 'audio';
     syncStageVisibility();
@@ -381,50 +465,47 @@ window.BytePlayer = (() => {
     saveToRecent(track);
 
     try {
+      let played = false;
+
       if (track.streamUrl) {
-        badgeEl.textContent = '320KBPS AAC • LOCK-SCREEN';
-        await playAudioUrlWithTimeout(track.streamUrl, 7000);
-      } else if (track.source === 'itunes-meta') {
-        badgeEl.textContent = 'LOADING AUDIO...';
-
-        // 1. Try 320kbps AAC direct stream first
-        let directUrl = await resolveDirectAudioStream(track.title, track.artist);
-        if (attemptId !== state.playAttemptId) return;
-
-        // 2. Otherwise resolve direct M4A/audio stream client-side (keeps Screen-Off & PiP active!)
-        if (!directUrl) {
-          directUrl = await resolveClientAudioStream(`${track.title} ${track.artist} official audio`);
+        badgeEl.textContent = 'OFFICIAL AUDIO • LOCK-SCREEN';
+        try {
+          await playAudioUrlWithTimeout(track.streamUrl, 6500);
+          played = true;
+        } catch (_) {
+          track.streamUrl = '';
         }
+      }
+
+      if (!played) {
+        badgeEl.textContent = 'LOADING OFFICIAL AUDIO...';
+        const candidateUrls = await resolvePureAudioUrls(track.title, track.artist);
         if (attemptId !== state.playAttemptId) return;
 
-        if (directUrl) {
-          try {
-            track.streamUrl = directUrl;
-            badgeEl.textContent = 'OFFICIAL AUDIO • LOCK-SCREEN';
-            await playAudioUrlWithTimeout(track.streamUrl, 7500);
-          } catch (_) {
-            const ytHits = await searchYoutubeTracks(`${track.title} ${track.artist} official audio`, state.ytApiKey);
-            if (attemptId !== state.playAttemptId) return;
-            if (!ytHits.length) throw new Error('No playable source');
-            await startYoutubePlayer(ytHits[0].id, badgeEl);
-          }
-        } else {
-          const ytHits = await searchYoutubeTracks(`${track.title} ${track.artist} official audio`, state.ytApiKey);
+        for (const candidateUrl of candidateUrls) {
           if (attemptId !== state.playAttemptId) return;
-          if (!ytHits.length) throw new Error('No playable source');
-          await startYoutubePlayer(ytHits[0].id, badgeEl);
+          try {
+            await playAudioUrlWithTimeout(candidateUrl, 6500);
+            track.streamUrl = candidateUrl;
+            played = true;
+            break;
+          } catch (_) {}
         }
       }
 
       if (attemptId !== state.playAttemptId) return;
+      if (!played) throw new Error('Pure audio stream unavailable');
+
+      badgeEl.textContent = 'OFFICIAL AUDIO • LOCK-SCREEN';
       state.isPlaying = true;
       updatePlayStateUI();
-      if (state.activeEngine === 'audio' && 'mediaSession' in navigator) {
+      if ('mediaSession' in navigator) {
         navigator.mediaSession.playbackState = 'playing';
       }
     } catch (_) {
       if (attemptId !== state.playAttemptId) return;
-      toast('Unable to play this track');
+      badgeEl.textContent = 'AUDIO UNAVAILABLE';
+      toast('Official audio stream busy—try another version or YouTube tab');
       state.isPlaying = false;
       updatePlayStateUI();
     }
