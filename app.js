@@ -3,6 +3,8 @@
     FALLBACK_COVER,
     fetchHdArtwork,
     fetchTrendingTopPicks,
+    fetchArtistProfile,
+    fetchAlbumTracks,
     resolveBestYoutubeAudioUrl,
     searchDualCatalog,
     searchTracks,
@@ -31,6 +33,8 @@
     sheetMode: 'art',
     searchFilter: 'all',
     searchResultsData: { official: [], youtube: [] },
+    officialVisibleCount: 15,
+    youtubeVisibleCount: 8,
     lyrics: [],
     activeLyricIdx: -1,
     lyricOffsets: JSON.parse(localStorage.getItem('bytemusic_lyric_offsets') || '{}'),
@@ -226,16 +230,205 @@
 
   async function initTopPicks() {
     if (state.topPicks.length) renderTopPicks(state.topPicks);
-    const fresh = await fetchTrendingTopPicks();
-    if (fresh.length) {
-      state.topPicks = fresh;
-      localStorage.setItem('bytemusic_top_picks', JSON.stringify(fresh));
-      renderTopPicks(fresh);
+    if (typeof fetchTrendingTopPicks === 'function') {
+      const fresh = await fetchTrendingTopPicks();
+      if (fresh.length) {
+        state.topPicks = fresh;
+        localStorage.setItem('bytemusic_top_picks', JSON.stringify(fresh));
+        renderTopPicks(fresh);
+      }
     }
   }
 
   // ==========================================
-  // 4. DUAL SEARCH (Official Music + YouTube Live/Acoustic)
+  // 4. ARTIST PROFILE & ALBUM DISCOGRAPHY MODAL
+  // ==========================================
+  function ensureArtistModal() {
+    let modal = document.getElementById('artist-profile-modal');
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = 'artist-profile-modal';
+    modal.className = 'hidden fixed inset-0 z-[70] bg-zinc-950/95 backdrop-blur-xl overflow-y-auto pb-28';
+    modal.innerHTML = `
+      <div class="sticky top-0 z-20 flex items-center justify-between px-4 py-3 bg-zinc-950/85 backdrop-blur-lg border-b border-white/10">
+        <button id="btn-close-artist-modal" class="flex items-center gap-1.5 text-sm font-semibold text-[#fa243c] active:opacity-70">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          <span>Back</span>
+        </button>
+        <span id="artist-modal-header-title" class="text-sm font-bold text-white truncate max-w-[60%]">Artist</span>
+        <div class="w-12"></div>
+      </div>
+      <div id="artist-modal-body" class="px-4 pt-4 space-y-6"></div>
+    `;
+    document.body.appendChild(modal);
+
+    document.getElementById('btn-close-artist-modal').addEventListener('click', () => {
+      modal.classList.add('hidden');
+    });
+    return modal;
+  }
+
+  async function openArtistProfile(artistName) {
+    if (!artistName || !fetchArtistProfile) return;
+    const modal = ensureArtistModal();
+    const bodyEl = document.getElementById('artist-modal-body');
+    const headerTitleEl = document.getElementById('artist-modal-header-title');
+
+    headerTitleEl.textContent = artistName;
+    modal.classList.remove('hidden');
+    bodyEl.innerHTML = `
+      <div class="flex flex-col items-center justify-center py-20 space-y-3">
+        <div class="w-8 h-8 border-2 border-[#fa243c] border-t-transparent rounded-full animate-spin"></div>
+        <p class="text-sm text-zinc-400 font-medium">Loading ${escapeHtml(artistName)}'s discography...</p>
+      </div>
+    `;
+
+    try {
+      const profile = await fetchArtistProfile(artistName);
+      headerTitleEl.textContent = profile.name;
+
+      let html = `
+        <div class="relative rounded-2xl overflow-hidden bg-zinc-900 border border-white/10 p-5 flex items-end gap-4 shadow-xl">
+          <img src="${profile.heroCover}" alt="" class="w-24 h-24 rounded-2xl object-cover shadow-lg border border-white/15 flex-shrink-0" />
+          <div class="min-w-0 flex-1">
+            <span class="px-2 py-0.5 rounded-full bg-[#fa243c]/20 text-[#fa243c] text-[10px] font-bold uppercase tracking-wider">${escapeHtml(profile.genre)}</span>
+            <h1 class="text-2xl font-extrabold text-white truncate mt-1">${escapeHtml(profile.name)}</h1>
+            <p class="text-xs text-zinc-400 mt-0.5">${profile.albums.length} Albums & EPs • ${profile.singles.length} Singles</p>
+          </div>
+        </div>
+      `;
+
+      if (profile.topSongs.length) {
+        html += `
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base font-bold text-white">Top Songs</h2>
+              <button id="btn-artist-play-top" class="px-3 py-1 rounded-full bg-[#fa243c] text-white text-xs font-bold active:opacity-80">Play Top</button>
+            </div>
+            <div id="artist-top-songs" class="divide-y divide-white/10"></div>
+          </div>
+        `;
+      }
+
+      if (profile.albums.length) {
+        html += `
+          <div class="space-y-2.5">
+            <h2 class="text-base font-bold text-white">Albums & EPs (${profile.albums.length})</h2>
+            <div class="grid grid-cols-2 gap-3.5">
+              ${profile.albums.map((al, idx) => `
+                <div data-rel-kind="albums" data-rel-idx="${idx}" class="artist-release-card space-y-1.5 cursor-pointer active:opacity-75 transition">
+                  <div class="relative aspect-square w-full rounded-xl overflow-hidden bg-zinc-900 border border-white/10 shadow-md">
+                    <img src="${al.cover}" alt="" class="w-full h-full object-cover" loading="lazy" />
+                    <span class="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-md text-[9px] font-bold uppercase text-white border border-white/10">${escapeHtml(al.type)}</span>
+                  </div>
+                  <div>
+                    <p class="text-[13px] font-semibold text-white truncate">${escapeHtml(al.title)}</p>
+                    <p class="text-[11px] text-zinc-400 truncate">${escapeHtml(al.releaseYear)} • ${al.trackCount} ${al.trackCount === 1 ? 'track' : 'tracks'}</p>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      if (profile.singles.length) {
+        html += `
+          <div class="space-y-2.5">
+            <h2 class="text-base font-bold text-white">Singles (${profile.singles.length})</h2>
+            <div class="grid grid-cols-2 gap-3.5">
+              ${profile.singles.map((sg, idx) => `
+                <div data-rel-kind="singles" data-rel-idx="${idx}" class="artist-release-card space-y-1.5 cursor-pointer active:opacity-75 transition">
+                  <div class="relative aspect-square w-full rounded-xl overflow-hidden bg-zinc-900 border border-white/10 shadow-md">
+                    <img src="${sg.cover}" alt="" class="w-full h-full object-cover" loading="lazy" />
+                    <span class="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-md text-[9px] font-bold uppercase text-zinc-300 border border-white/10">Single</span>
+                  </div>
+                  <div>
+                    <p class="text-[13px] font-semibold text-white truncate">${escapeHtml(sg.title)}</p>
+                    <p class="text-[11px] text-zinc-400 truncate">${escapeHtml(sg.releaseYear)} • ${sg.trackCount} ${sg.trackCount === 1 ? 'track' : 'tracks'}</p>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      bodyEl.innerHTML = html;
+
+      if (profile.topSongs.length) {
+        renderTrackRows(document.getElementById('artist-top-songs'), profile.topSongs.slice(0, 8));
+        document.getElementById('btn-artist-play-top').addEventListener('click', () => {
+          playTrackFromList(profile.topSongs, 0);
+        });
+      }
+
+      bodyEl.querySelectorAll('.artist-release-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          const kind = card.dataset.relKind;
+          const release = profile[kind]?.[parseInt(card.dataset.relIdx, 10)];
+          if (release) openAlbumDetail(release, profile);
+        });
+      });
+    } catch (_) {
+      bodyEl.innerHTML = '<p class="text-sm text-zinc-400 text-center py-16">Unable to load artist profile right now.</p>';
+    }
+  }
+
+  async function openAlbumDetail(release, parentProfile) {
+    const modal = ensureArtistModal();
+    const bodyEl = document.getElementById('artist-modal-body');
+    const headerTitleEl = document.getElementById('artist-modal-header-title');
+
+    headerTitleEl.textContent = release.title;
+    bodyEl.innerHTML = `
+      <div class="flex flex-col items-center justify-center py-20 space-y-3">
+        <div class="w-8 h-8 border-2 border-[#fa243c] border-t-transparent rounded-full animate-spin"></div>
+        <p class="text-sm text-zinc-400 font-medium">Loading ${escapeHtml(release.title)}...</p>
+      </div>
+    `;
+
+    const tracks = await fetchAlbumTracks(release.collectionId);
+    bodyEl.innerHTML = `
+      <div class="space-y-4">
+        ${parentProfile ? `
+          <button id="btn-back-to-artist" class="inline-flex items-center gap-1 text-xs font-semibold text-zinc-400 hover:text-white">
+            ← Back to ${escapeHtml(parentProfile.name)}
+          </button>
+        ` : ''}
+        <div class="flex items-center gap-4 bg-zinc-900/90 border border-white/10 rounded-2xl p-4">
+          <img src="${release.cover}" alt="" class="w-24 h-24 rounded-xl object-cover shadow-lg flex-shrink-0" />
+          <div class="min-w-0 flex-1 space-y-1">
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold uppercase text-zinc-300">${escapeHtml(release.type)} • ${escapeHtml(release.releaseYear)}</span>
+            <h2 class="text-lg font-extrabold text-white leading-tight line-clamp-2">${escapeHtml(release.title)}</h2>
+            <p class="text-xs text-zinc-400 truncate">${escapeHtml(release.artist)}</p>
+            ${tracks.length ? `<button id="btn-play-album-all" class="mt-1 px-4 py-1.5 rounded-full bg-[#fa243c] text-white text-xs font-bold active:opacity-80">Play ${escapeHtml(release.type)}</button>` : ''}
+          </div>
+        </div>
+        <div id="album-tracks-list" class="divide-y divide-white/10"></div>
+      </div>
+    `;
+
+    if (parentProfile) {
+      document.getElementById('btn-back-to-artist').addEventListener('click', () => {
+        openArtistProfile(parentProfile.name);
+      });
+    }
+
+    if (tracks.length) {
+      renderTrackRows(document.getElementById('album-tracks-list'), tracks);
+      document.getElementById('btn-play-album-all').addEventListener('click', () => {
+        playTrackFromList(tracks, 0);
+      });
+    } else {
+      document.getElementById('album-tracks-list').innerHTML =
+        '<p class="text-xs text-zinc-500 text-center py-8">No tracks listed for this release.</p>';
+    }
+  }
+
+  // ==========================================
+  // 5. DUAL SEARCH WITH "SHOW MORE" PAGINATION
   // ==========================================
   function updateFilterPillsUI() {
     document.querySelectorAll('.filter-pill').forEach((btn) => {
@@ -254,8 +447,11 @@
     const showOfficial = state.searchFilter === 'all' || state.searchFilter === 'official';
     const showYoutube = state.searchFilter === 'all' || state.searchFilter === 'youtube';
 
-    const visibleOfficial = showOfficial ? official : [];
-    const visibleYoutube = showYoutube ? youtube : [];
+    const allOfficial = showOfficial ? official : [];
+    const allYoutube = showYoutube ? youtube : [];
+
+    const visibleOfficial = allOfficial.slice(0, state.officialVisibleCount);
+    const visibleYoutube = allYoutube.slice(0, state.youtubeVisibleCount);
 
     if (!visibleOfficial.length && !visibleYoutube.length) {
       statusEl.textContent = 'No results found for this filter. Try switching to "All" or another query.';
@@ -267,37 +463,84 @@
     statusEl.classList.add('hidden');
     let html = '';
 
+    // Quick Artist Card at the top of Official results so users can open full discography in 1 tap
     if (visibleOfficial.length) {
+      const topArtist = visibleOfficial[0].artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
+      const remainingOfficial = allOfficial.length - visibleOfficial.length;
       html += `
-        <div class="space-y-1">
-          <div class="flex items-center justify-between">
-            <h2 class="text-base font-bold tracking-tight text-white">Official Music</h2>
-            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-400">320KBPS AAC • LOCK-SCREEN</span>
+        <div class="space-y-2 pb-4">
+          <button id="btn-open-top-artist" data-artist="${escapeHtml(topArtist)}" class="w-full flex items-center justify-between p-3 rounded-2xl bg-zinc-900/90 border border-white/10 active:bg-white/10 transition text-left">
+            <div class="flex items-center gap-3 min-w-0">
+              <img src="${visibleOfficial[0].cover || FALLBACK_COVER}" alt="" class="w-11 h-11 rounded-full object-cover border border-white/15 flex-shrink-0" />
+              <div class="min-w-0">
+                <p class="text-[10px] font-bold uppercase tracking-wider text-[#fa243c]">Artist Discography</p>
+                <p class="text-sm font-bold text-white truncate">${escapeHtml(topArtist)}</p>
+              </div>
+            </div>
+            <span class="text-xs font-semibold text-zinc-400 flex-shrink-0">Albums & Singles →</span>
+          </button>
+
+          <div class="flex items-center justify-between pt-1">
+            <h2 class="text-base font-bold tracking-tight text-white">Official Music (${allOfficial.length})</h2>
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-400">FULL AUDIO • LOCK-SCREEN</span>
           </div>
           <div id="search-sec-official" class="divide-y divide-white/10"></div>
+          ${remainingOfficial > 0 ? `
+            <button id="btn-show-more-official" class="w-full mt-2 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-bold text-white active:scale-[0.99] transition">
+              Show More Songs (${remainingOfficial} more)
+            </button>
+          ` : ''}
         </div>
       `;
     }
 
     if (visibleYoutube.length) {
+      const remainingYoutube = allYoutube.length - visibleYoutube.length;
       html += `
-        <div class="space-y-1">
+        <div class="space-y-2">
           <div class="flex items-center justify-between">
             <h2 class="text-base font-bold tracking-tight text-white">YouTube Audio — Live & Covers</h2>
             <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-[10px] font-bold tracking-wider text-emerald-400">M4A BACKGROUND</span>
           </div>
           <div id="search-sec-youtube" class="divide-y divide-white/10"></div>
+          ${remainingYoutube > 0 ? `
+            <button id="btn-show-more-youtube" class="w-full mt-2 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-xs font-bold text-white active:scale-[0.99] transition">
+              Show More YouTube Results (${remainingYoutube} more)
+            </button>
+          ` : ''}
         </div>
       `;
     }
 
     resultsEl.innerHTML = html;
 
-    if (visibleOfficial.length) {
-      renderTrackRows(document.getElementById('search-sec-official'), visibleOfficial);
+    const artistBannerBtn = document.getElementById('btn-open-top-artist');
+    if (artistBannerBtn) {
+      artistBannerBtn.addEventListener('click', () => {
+        openArtistProfile(artistBannerBtn.dataset.artist);
+      });
     }
+
+    if (visibleOfficial.length) {
+      renderTrackRows(document.getElementById('search-sec-official'), visibleOfficial, -1, allOfficial);
+      const moreOffBtn = document.getElementById('btn-show-more-official');
+      if (moreOffBtn) {
+        moreOffBtn.addEventListener('click', () => {
+          state.officialVisibleCount += 15;
+          renderDualSearchResults();
+        });
+      }
+    }
+
     if (visibleYoutube.length) {
-      renderTrackRows(document.getElementById('search-sec-youtube'), visibleYoutube);
+      renderTrackRows(document.getElementById('search-sec-youtube'), visibleYoutube, -1, allYoutube);
+      const moreYtBtn = document.getElementById('btn-show-more-youtube');
+      if (moreYtBtn) {
+        moreYtBtn.addEventListener('click', () => {
+          state.youtubeVisibleCount += 8;
+          renderDualSearchResults();
+        });
+      }
     }
   }
 
@@ -307,6 +550,9 @@
     const browseEl = document.getElementById('browse-categories');
     const pillsEl = document.getElementById('search-filter-pills');
     const cancelBtn = document.getElementById('btn-search-cancel');
+
+    state.officialVisibleCount = 15;
+    state.youtubeVisibleCount = 8;
 
     if (!query.trim()) {
       state.searchResultsData = { official: [], youtube: [] };
@@ -339,9 +585,9 @@
   }
 
   // ==========================================
-  // 5. PLAYBACK & LOCK-SCREEN MEDIA SESSION
+  // 6. PLAYBACK & LOCK-SCREEN MEDIA SESSION
   // ==========================================
-  function playAudioUrlWithTimeout(url, timeoutMs = 4500) {
+  function playAudioUrlWithTimeout(url, timeoutMs = 9500) {
     return new Promise((resolve, reject) => {
       let settled = false;
       const timer = setTimeout(() => {
@@ -412,6 +658,18 @@
     }
   }
 
+  async function resolveOfficialAudioCandidates(track) {
+    const params = new URLSearchParams({
+      title: track.title || '',
+      artist: track.artist || '',
+      q: `${track.title} ${track.artist}`.trim()
+    });
+    const res = await fetch(`/api/resolve-audio?${params.toString()}`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data.urls) ? data.urls : [];
+  }
+
   async function startCurrentTrack() {
     const track = state.queue[state.currentIndex];
     if (!track) return;
@@ -454,23 +712,46 @@
       if (track.isLocal || (track.source === 'saavn' && track.streamUrl)) {
         badgeEl.textContent = track.isLocal ? 'LOSSLESS • LOCAL' : '320KBPS AAC • LOCK-SCREEN';
         await playAudioUrlWithTimeout(track.isLocal ? track.localUrl : track.streamUrl, 7000);
-      } else {
-        // Keep silent loop active inside tap gesture so iOS Safari never revokes audio unlock
+      } else if (track.source === 'youtube') {
         badgeEl.textContent = 'EXTRACTING M4A...';
         audio.loop = true;
         audio.src = SILENT_WAV;
         await audio.play().catch(() => {});
 
-        const resolvedUrl = await resolveBestYoutubeAudioUrl(track.id);
+        const directStream = typeof resolveBestYoutubeAudioUrl === 'function'
+          ? await resolveBestYoutubeAudioUrl(track.id)
+          : `/api/yt-stream?id=${encodeURIComponent(track.id)}`;
+
         if (attemptId !== state.playAttemptId) return;
-
-        if (!resolvedUrl) {
-          throw new Error('No M4A stream resolved');
-        }
-
-        await playAudioUrlWithTimeout(resolvedUrl, 4500);
+        await playAudioUrlWithTimeout(directStream || `/api/yt-stream?id=${encodeURIComponent(track.id)}`, 9500);
         if (attemptId === state.playAttemptId && state.activeEngine === 'audio') {
           badgeEl.textContent = 'YT M4A • LOCK-SCREEN';
+        }
+      } else {
+        badgeEl.textContent = 'RESOLVING FULL AUDIO...';
+        audio.loop = true;
+        audio.src = SILENT_WAV;
+        await audio.play().catch(() => {});
+
+        const urls = await resolveOfficialAudioCandidates(track);
+        if (attemptId !== state.playAttemptId) return;
+
+        let started = false;
+        for (const candidateUrl of urls) {
+          if (attemptId !== state.playAttemptId) return;
+          try {
+            await playAudioUrlWithTimeout(candidateUrl, 9500);
+            started = true;
+            break;
+          } catch (_) {}
+        }
+
+        if (!started) {
+          throw new Error('No official stream available');
+        }
+
+        if (attemptId === state.playAttemptId && state.activeEngine === 'audio') {
+          badgeEl.textContent = 'FULL AUDIO • LOCK-SCREEN';
         }
       }
 
@@ -485,7 +766,7 @@
         state.isPlaying = true;
         updatePlayStateUI();
       } else {
-        showToast('Tap play to start');
+        showToast('Stream unavailable—try another version');
         state.isPlaying = false;
         updatePlayStateUI();
       }
@@ -584,10 +865,6 @@
     if (state.activeEngine === 'audio' && audio.src !== SILENT_WAV) {
       state.isPlaying = true;
       updatePlayStateUI();
-      const track = state.queue[state.currentIndex];
-      if (track?.source === 'youtube') {
-        document.getElementById('audio-badge').textContent = 'YT M4A • LOCK-SCREEN';
-      }
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
       syncMediaSessionPosition();
     }
@@ -639,7 +916,7 @@
   }
 
   // ==========================================
-  // 6. FLOATING PICTURE-IN-PICTURE (iOS WebKit + Desktop/Android)
+  // 7. FLOATING PICTURE-IN-PICTURE
   // ==========================================
   function renderPipFrame() {
     if (!state.pipCanvas) return;
@@ -784,7 +1061,7 @@
   });
 
   // ==========================================
-  // 7. FLUID MESH COLOR & COVER HELPERS
+  // 8. FLUID MESH COLOR & COVER HELPERS
   // ==========================================
   function applyCoverImages(coverUrl) {
     const src = coverUrl || FALLBACK_COVER;
@@ -837,7 +1114,7 @@
   }
 
   // ==========================================
-  // 8. SYNCED LYRICS UI, OFFSET & MANUAL MATCH
+  // 9. SYNCED LYRICS UI, OFFSET & MANUAL MATCH
   // ==========================================
   function getTrackOffset(track) {
     if (!track) return 0;
@@ -988,22 +1265,32 @@
   }
 
   // ==========================================
-  // 9. UI RENDERING & LISTS
+  // 10. UI RENDERING & LISTS
   // ==========================================
   function updatePlayerUI(track) {
     document.getElementById('mini-player').classList.remove('hidden');
     document.getElementById('mini-title').textContent = track.title;
     document.getElementById('mini-artist').textContent = track.artist;
 
-    document.getElementById('sheet-title').textContent = track.title;
-    document.getElementById('sheet-artist').textContent = track.artist;
+    const sheetArtistEl = document.getElementById('sheet-artist');
+    sheetArtistEl.textContent = track.artist;
+    sheetArtistEl.classList.add('underline', 'decoration-white/30', 'cursor-pointer');
 
+    document.getElementById('sheet-title').textContent = track.title;
     document.getElementById('compact-title').textContent = track.title;
     document.getElementById('compact-artist').textContent = track.artist;
 
     applyCoverImages(track.cover);
     updateFavoriteButtons(track);
   }
+
+  document.getElementById('sheet-artist').addEventListener('click', () => {
+    const track = state.queue[state.currentIndex];
+    if (track?.artist && !track.isLocal) {
+      document.getElementById('player-sheet').classList.remove('open');
+      openArtistProfile(track.artist);
+    }
+  });
 
   function updatePlayStateUI() {
     const pauseSvg = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>';
@@ -1081,11 +1368,12 @@
     renderHomeRecent();
   }
 
-  function renderTrackRows(container, tracks, activeIdx = -1) {
+  function renderTrackRows(container, tracks, activeIdx = -1, fullQueue = null) {
     if (!tracks.length) {
       container.innerHTML = '<p class="text-xs text-zinc-500 text-center py-8">No songs found.</p>';
       return;
     }
+    const queueRef = fullQueue || tracks;
     container.innerHTML = tracks.map((t, idx) => `
       <div data-idx="${idx}" class="track-row flex items-center gap-3 py-2.5 active:bg-white/5 transition cursor-pointer">
         <div class="relative w-12 h-12 rounded-[8px] overflow-hidden bg-zinc-900 flex-shrink-0">
@@ -1096,12 +1384,28 @@
           <p class="text-[15px] font-medium ${idx === activeIdx ? 'text-[#fa243c]' : 'text-white'} truncate">${escapeHtml(t.title)}</p>
           <p class="text-[13px] text-zinc-400 truncate">${escapeHtml(t.artist)}</p>
         </div>
+        ${!t.isLocal ? `
+          <button data-artist-idx="${idx}" title="View Artist" class="btn-row-artist p-2 text-zinc-500 hover:text-white active:scale-90 transition flex-shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+          </button>
+        ` : ''}
         <span class="text-xs text-zinc-500 tabular-nums">${t.duration ? formatTime(t.duration) : ''}</span>
       </div>
     `).join('');
 
     container.querySelectorAll('.track-row').forEach((row) => {
-      row.addEventListener('click', () => playTrackFromList(tracks, parseInt(row.dataset.idx, 10)));
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('.btn-row-artist')) return;
+        playTrackFromList(queueRef, parseInt(row.dataset.idx, 10));
+      });
+    });
+
+    container.querySelectorAll('.btn-row-artist').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const tr = tracks[parseInt(btn.dataset.artistIdx, 10)];
+        if (tr?.artist) openArtistProfile(tr.artist);
+      });
     });
   }
 
@@ -1147,7 +1451,7 @@
   }
 
   // ==========================================
-  // 10. NAVIGATION, MINI-PLAYER GESTURES & EVENTS
+  // 11. NAVIGATION, MINI-PLAYER GESTURES & EVENTS
   // ==========================================
   function switchTab(tab) {
     document.querySelectorAll('.nav-btn').forEach((b) => {
@@ -1349,7 +1653,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js?v=18').catch(() => {});
+    navigator.serviceWorker.register('/sw.js?v=19').catch(() => {});
   }
   initTopPicks();
   renderHomeRecent();
