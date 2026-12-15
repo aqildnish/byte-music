@@ -110,7 +110,7 @@ window.ByteAPI = (() => {
     try {
       const cleanTitle = title.replace(/\(.*?\)|\[.*?\]|\|.*/g, '').trim();
       const q = encodeURIComponent(`${cleanTitle} ${artist}`.trim());
-      const res = await fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&entity=song&limit=3`, {}, 5500);
+      const res = await fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&country=MY&entity=song&limit=3`, {}, 5500);
       if (!res.ok) return fallbackUrl;
       const data = await res.json();
       const hit = data.results?.[0];
@@ -181,9 +181,9 @@ window.ByteAPI = (() => {
 
     const q = encodeURIComponent(primaryArtist);
     const [artistRes, songsRes, albumsRes] = await Promise.allSettled([
-      fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&entity=musicArtist&limit=3`, {}, 6000),
-      fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&entity=song&limit=20`, {}, 6000),
-      fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&entity=album&limit=16`, {}, 6000)
+      fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&country=MY&entity=musicArtist&limit=3`, {}, 6000),
+      fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&country=MY&entity=song&limit=20`, {}, 6000),
+      fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&country=MY&entity=album&limit=16`, {}, 6000)
     ]);
 
     let artistInfo = { name: primaryArtist, genre: 'Artist', artistId: null };
@@ -244,7 +244,7 @@ window.ByteAPI = (() => {
 
   async function fetchAlbumTracks(collectionId) {
     const res = await fetchWithTimeout(
-      `https://itunes.apple.com/lookup?id=${encodeURIComponent(collectionId)}&entity=song`,
+      `https://itunes.apple.com/lookup?id=${encodeURIComponent(collectionId)}&country=MY&entity=song`,
       {},
       6500
     );
@@ -263,7 +263,7 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 3. OFFICIAL MUSIC ENGINE (ITUNES GLOBAL CATALOG + 320KBPS SAAVN STREAM RESOLVER)
+  // 3. OFFICIAL MUSIC ENGINE (ITUNES MY/US + DEEZER + 320KBPS SAAVN RESOLVER)
   // ==========================================
   const JUNK_VERSION_REGEX =
     /\b(instrumental|karaoke|ringtone|8d audio|slowed|reverb|nightcore|sped up|backing track|tribute to|originally performed|made famous by|cover version|piano version|guitar version|music box|lullaby)\b/i;
@@ -292,11 +292,9 @@ window.ByteAPI = (() => {
 
     let score = 0;
 
-    // Exact or strong artist match (e.g. searching "justin bieber")
     if (aNorm === qNorm) score += 140;
     else if (aNorm.includes(qNorm)) score += 100;
 
-    // Exact or strong title match
     if (tNorm === qNorm) score += 140;
     else if (tNorm.startsWith(qNorm)) score += 95;
     else if (tNorm.includes(qNorm)) score += 75;
@@ -342,17 +340,45 @@ window.ByteAPI = (() => {
     return toHttps(best?.url || best?.link || '') || FALLBACK_COVER;
   }
 
-  // Global Official Catalog (Justin Bieber, Malay, K-Pop, J-Pop, Western)
+  // Regional + Global Official Catalog via Worker (iTunes MY + iTunes US + Deezer)
   async function searchItunesCatalog(query) {
     try {
-      const res = await fetchWithTimeout(
-        `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=25`,
+      const workerRes = await fetchWithTimeout(
+        `/api/catalog-search?q=${encodeURIComponent(query)}`,
         {},
-        6000
+        6500
       );
-      if (!res.ok) return [];
-      const data = await res.json();
-      return (data.results || [])
+      if (workerRes.ok) {
+        const wData = await workerRes.json();
+        if (Array.isArray(wData.items) && wData.items.length) {
+          return wData.items.map((item) => ({
+            id: item.id || `itunes-song-${Date.now()}-${Math.random()}`,
+            source: 'itunes-meta',
+            title: item.title,
+            artist: item.artist,
+            cover: toHttps(item.cover) || FALLBACK_COVER,
+            duration: Number(item.duration || 0)
+          }));
+        }
+      }
+    } catch (_) {}
+
+    // Direct client fallback if Worker endpoint is unreachable
+    try {
+      const [myRes, usRes] = await Promise.allSettled([
+        fetchWithTimeout(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&country=MY&media=music&entity=song&limit=20`, {}, 6000),
+        fetchWithTimeout(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&country=US&media=music&entity=song&limit=15`, {}, 6000)
+      ]);
+
+      const raw = [];
+      for (const r of [myRes, usRes]) {
+        if (r.status === 'fulfilled' && r.value.ok) {
+          const d = await r.value.json();
+          raw.push(...(d.results || []));
+        }
+      }
+
+      return raw
         .filter((s) => s.trackName && s.artistName)
         .map((s) => ({
           id: `itunes-song-${s.trackId}`,
@@ -426,7 +452,6 @@ window.ByteAPI = (() => {
       const artistMatches =
         primaryArtist.length >= 3 && (cArtist.includes(primaryArtist) || primaryArtist.includes(cArtist));
 
-      // Require BOTH title AND artist to match so it NEVER plays a cover or wrong song
       if (titleMatches && artistMatches && c.streamUrl) {
         return c.streamUrl;
       }
@@ -443,7 +468,6 @@ window.ByteAPI = (() => {
     const itunesList = itunesRes.status === 'fulfilled' ? itunesRes.value : [];
     const saavnList = saavnRes.status === 'fulfilled' ? saavnRes.value : [];
 
-    // Only keep Saavn results that genuinely match the query (score >= 90)
     const validSaavn = saavnList.filter((t) => scoreTrackMatch(t, query) >= 90);
     const combined = [...validSaavn, ...itunesList];
 
