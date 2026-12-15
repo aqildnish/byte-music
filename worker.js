@@ -107,15 +107,15 @@ async function handleCatalogSearch(request, ctx) {
   if (cached) return cached;
 
   const endpoints = [
-    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=MY&media=music&entity=song&limit=50`, {
+    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=MY&media=music&entity=song&limit=20`, {
       headers: { 'User-Agent': SAFARI_UA }
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
 
-    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=US&media=music&entity=song&limit=50`, {
+    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=US&media=music&entity=song&limit=15`, {
       headers: { 'User-Agent': SAFARI_UA }
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
 
-    fetch(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=40`, {
+    fetch(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=20`, {
       headers: { 'User-Agent': SAFARI_UA }
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
   ];
@@ -180,8 +180,6 @@ async function handleCatalogSearch(request, ctx) {
 // ==========================================
 function normMatchText(str) {
   return (str || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/\(.*?\)|\[.*?\]/g, ' ')
     .replace(/[^a-z0-9\s]/g, ' ')
@@ -219,22 +217,23 @@ function scoreYtAudioCandidate(ytTitle, ytChannel, targetTitle, targetArtist) {
   const vChan = normMatchText(ytChannel);
   const combined = `${vTitle} ${vChan}`.trim();
 
-  if (!tTarget) return 10;
+  if (!tTarget) return 0;
 
-  if (/\b(karaoke|instrumental|8d audio|slowed|reverb|nightcore|sped up|tutorial|reaction)\b/i.test(ytTitle)) {
+  if (/\b(karaoke|instrumental|8d audio|slowed|reverb|nightcore|sped up|tutorial|reaction|cover by|cover)\b/i.test(ytTitle)) {
     return -100;
   }
 
-  let score = 10;
+  let score = 0;
 
   if (vTitle.includes(tTarget)) {
     score += 100;
   } else {
     const titleTokens = tTarget.split(' ').filter((w) => w.length > 1);
     const hits = titleTokens.filter((tok) => vTitle.includes(tok)).length;
-    if (titleTokens.length && hits >= Math.ceil(titleTokens.length * 0.5)) {
-      score += hits * 25;
+    if (!titleTokens.length || hits < Math.ceil(titleTokens.length * 0.7)) {
+      return -100;
     }
+    score += hits * 25;
   }
 
   if (aTarget && aTarget.length >= 2) {
@@ -243,11 +242,14 @@ function scoreYtAudioCandidate(ytTitle, ytChannel, targetTitle, targetArtist) {
     } else {
       const artistTokens = aTarget.split(' ').filter((w) => w.length > 1);
       const aHits = artistTokens.filter((tok) => combined.includes(tok)).length;
+      if (artistTokens.length && aHits === 0) {
+        return -100;
+      }
       score += aHits * 25;
     }
   }
 
-  if (/\b(official audio|official lyric|lyric video|lyrics|audio|topic|official video|mv)\b/i.test(ytTitle) || /topic/i.test(ytChannel)) {
+  if (/\b(official audio|official lyric|lyric video|lyrics|audio|topic)\b/i.test(ytTitle) || /topic/i.test(ytChannel)) {
     score += 30;
   }
 
@@ -266,7 +268,7 @@ async function handleResolveAudio(request, env, ctx) {
   };
 
   if (!q && !title) {
-    return new Response(JSON.stringify({ urls: [], videoIds: [] }), { status: 400, headers: corsHeaders });
+    return new Response(JSON.stringify({ urls: [] }), { status: 400, headers: corsHeaders });
   }
 
   const origin = url.origin;
@@ -284,7 +286,7 @@ async function handleResolveAudio(request, env, ctx) {
   for (const base of saavnHosts) {
     try {
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 3000);
+      const t = setTimeout(() => ctrl.abort(), 3500);
       const res = await fetch(`${base}/search/songs?query=${encodeURIComponent(baseTitleArtist)}&limit=5`, {
         signal: ctrl.signal,
         headers: { 'User-Agent': SAFARI_UA }
@@ -318,10 +320,10 @@ async function handleResolveAudio(request, env, ctx) {
     } catch (_) {}
   }
 
-  // B. Search YouTube & rank matches
+  // B. Search YouTube & score every hit against exact Title + Artist
   const queries = [...new Set([
+    `${baseTitleArtist} official lyric video`,
     `${baseTitleArtist} official audio`,
-    `${baseTitleArtist} lyrics`,
     baseTitleArtist
   ])];
 
@@ -333,7 +335,7 @@ async function handleResolveAudio(request, env, ctx) {
         const resp = await handleYtSearch(new Request(searchUrl.toString()), env, ctx);
         if (!resp.ok) return [];
         const json = await resp.json();
-        return (json.items || []).filter((v) => v.id && (!v.duration || v.duration >= 45));
+        return (json.items || []).filter((v) => v.id && (!v.duration || v.duration >= 50));
       } catch (_) {
         return [];
       }
@@ -359,22 +361,15 @@ async function handleResolveAudio(request, env, ctx) {
   }
 
   scoredVideos.sort((a, b) => b.score - a.score);
-  const topVideoIds = scoredVideos.slice(0, 5).map((v) => v.id);
 
-  for (const vid of topVideoIds) {
-    candidates.push(`${origin}/api/yt-stream?id=${encodeURIComponent(vid)}`);
+  for (const v of scoredVideos.slice(0, 5)) {
+    candidates.push(`${origin}/api/yt-stream?id=${encodeURIComponent(v.id)}`);
   }
 
-  return new Response(
-    JSON.stringify({
-      urls: candidates.slice(0, 6),
-      videoIds: topVideoIds
-    }),
-    {
-      status: 200,
-      headers: corsHeaders
-    }
-  );
+  return new Response(JSON.stringify({ urls: candidates.slice(0, 6) }), {
+    status: 200,
+    headers: corsHeaders
+  });
 }
 
 async function handleAudioProxy(request) {
@@ -805,7 +800,7 @@ async function handleYtDebug(request, ctx) {
 }
 
 // ==========================================
-// 4. YOUTUBE SEARCH ENDPOINT (API + InnerTube + HTML)
+// 4. YOUTUBE SEARCH ENDPOINT
 // ==========================================
 async function handleYtSearch(request, env, ctx) {
   const url = new URL(request.url);
@@ -853,36 +848,6 @@ async function handleYtSearch(request, env, ctx) {
     } catch (_) {}
   }
 
-  // InnerTube WEB Search (fast JSON API, immune to HTML consent banners)
-  if (!items.length) {
-    try {
-      const itRes = await fetch('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-        },
-        body: JSON.stringify({
-          context: {
-            client: {
-              clientName: 'WEB',
-              clientVersion: '2.20241126.01.00',
-              hl: 'en',
-              gl: 'MY'
-            }
-          },
-          query
-        })
-      });
-      if (itRes.ok) {
-        const itJson = await itRes.json();
-        items = extractVideosFromInitialData(itJson).slice(0, 12);
-      }
-    } catch (_) {}
-  }
-
-  // HTML scraping fallback
   if (!items.length) {
     try {
       const ytRes = await fetch(
@@ -891,8 +856,7 @@ async function handleYtSearch(request, env, ctx) {
           headers: {
             'User-Agent':
               'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-            'Accept-Language': 'en-US,en;q=0.9',
-            Cookie: 'CONSENT=YES+cb.20210328-17-p0.en+FX+478'
+            'Accept-Language': 'en-US,en;q=0.9'
           }
         }
       );
