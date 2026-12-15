@@ -377,7 +377,7 @@
   }
 
   async function openAlbumDetail(release, parentProfile) {
-    ensureArtistModal();
+    const modal = ensureArtistModal();
     const bodyEl = document.getElementById('artist-modal-body');
     const headerTitleEl = document.getElementById('artist-modal-header-title');
 
@@ -463,6 +463,7 @@
     statusEl.classList.add('hidden');
     let html = '';
 
+    // Quick Artist Card at the top of Official results so users can open full discography in 1 tap
     if (visibleOfficial.length) {
       const topArtist = visibleOfficial[0].artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
       const remainingOfficial = allOfficial.length - visibleOfficial.length;
@@ -481,7 +482,7 @@
 
           <div class="flex items-center justify-between pt-1">
             <h2 class="text-base font-bold tracking-tight text-white">Official Music (${allOfficial.length})</h2>
-            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-400">320KBPS AAC • LOCK-SCREEN</span>
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-400">FULL AUDIO • LOCK-SCREEN</span>
           </div>
           <div id="search-sec-official" class="divide-y divide-white/10"></div>
           ${remainingOfficial > 0 ? `
@@ -586,7 +587,7 @@
   // ==========================================
   // 6. PLAYBACK & LOCK-SCREEN MEDIA SESSION
   // ==========================================
-  function playAudioUrlWithTimeout(url, timeoutMs = 4500) {
+  function playAudioUrlWithTimeout(url, timeoutMs = 9500) {
     return new Promise((resolve, reject) => {
       let settled = false;
       const timer = setTimeout(() => {
@@ -657,6 +658,18 @@
     }
   }
 
+  async function resolveOfficialAudioCandidates(track) {
+    const params = new URLSearchParams({
+      title: track.title || '',
+      artist: track.artist || '',
+      q: `${track.title} ${track.artist}`.trim()
+    });
+    const res = await fetch(`/api/resolve-audio?${params.toString()}`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data.urls) ? data.urls : [];
+  }
+
   async function startCurrentTrack() {
     const track = state.queue[state.currentIndex];
     if (!track) return;
@@ -705,73 +718,36 @@
         audio.src = SILENT_WAV;
         await audio.play().catch(() => {});
 
-        const resolvedUrl = await resolveBestYoutubeAudioUrl(track.id);
-        if (attemptId !== state.playAttemptId) return;
+        const directStream = typeof resolveBestYoutubeAudioUrl === 'function'
+          ? await resolveBestYoutubeAudioUrl(track.id)
+          : `/api/yt-stream?id=${encodeURIComponent(track.id)}`;
 
-        await playAudioUrlWithTimeout(resolvedUrl || `/api/yt-stream?id=${encodeURIComponent(track.id)}`, 8000);
+        if (attemptId !== state.playAttemptId) return;
+        await playAudioUrlWithTimeout(directStream || `/api/yt-stream?id=${encodeURIComponent(track.id)}`, 9500);
         if (attemptId === state.playAttemptId && state.activeEngine === 'audio') {
           badgeEl.textContent = 'YT M4A • LOCK-SCREEN';
         }
       } else {
-        // Official catalog track (itunes-song-* / deezer-*)
-        badgeEl.textContent = 'RESOLVING OFFICIAL AUDIO...';
+        badgeEl.textContent = 'RESOLVING FULL AUDIO...';
         audio.loop = true;
         audio.src = SILENT_WAV;
         await audio.play().catch(() => {});
 
-        const params = new URLSearchParams({
-          title: track.title || '',
-          artist: track.artist || '',
-          q: `${track.title} ${track.artist}`.trim()
-        });
-
-        let candidateUrls = [];
-        try {
-          const res = await fetch(`/api/resolve-audio?${params.toString()}`);
-          if (res.ok) {
-            const data = await res.json();
-            if (Array.isArray(data.urls)) candidateUrls = data.urls;
-          }
-        } catch (_) {}
-
-        // Save first YouTube video ID from resolved candidates for guaranteed fallback
-        for (const u of candidateUrls) {
-          const m = u.match(/[?&]id=([a-zA-Z0-9_-]{11})/);
-          if (m && m[1]) {
-            track._resolvedYtId = m[1];
-            break;
-          }
-        }
-
-        // Browser-side backup search if /api/resolve-audio returned nothing
-        if (!candidateUrls.length) {
-          const ytMatches = await searchTracks(`${track.title} ${track.artist} official audio`, 'youtube', state.ytApiKey);
-          if (ytMatches && ytMatches.length) {
-            track._resolvedYtId = ytMatches[0].id;
-            candidateUrls = ytMatches.slice(0, 3).map((v) => `/api/yt-stream?id=${encodeURIComponent(v.id)}`);
-          }
-        }
-
+        const urls = await resolveOfficialAudioCandidates(track);
         if (attemptId !== state.playAttemptId) return;
 
         let started = false;
-        for (let i = 0; i < candidateUrls.length; i++) {
+        for (const candidateUrl of urls) {
           if (attemptId !== state.playAttemptId) return;
-          const rawUrl = candidateUrls[i];
-          // Route external direct audio URLs through /api/audio-proxy to avoid iOS Safari CORS/Range blocks
-          const streamUrl = rawUrl.startsWith('/') || rawUrl.startsWith(window.location.origin)
-            ? rawUrl
-            : `/api/audio-proxy?u=${encodeURIComponent(rawUrl)}`;
-
           try {
-            await playAudioUrlWithTimeout(streamUrl, i === 0 ? 8000 : 5000);
+            await playAudioUrlWithTimeout(candidateUrl, 9500);
             started = true;
             break;
           } catch (_) {}
         }
 
         if (!started) {
-          throw new Error('All official audio streams busy');
+          throw new Error('No official stream available');
         }
 
         if (attemptId === state.playAttemptId && state.activeEngine === 'audio') {
@@ -785,13 +761,12 @@
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
     } catch (_) {
       if (attemptId !== state.playAttemptId) return;
-      const fallbackYtId = track._resolvedYtId || (track.source === 'youtube' ? track.id : null);
-      if (fallbackYtId) {
-        await startYoutubeFallbackIframe({ ...track, id: fallbackYtId }, badgeEl);
+      if (track.source === 'youtube') {
+        await startYoutubeFallbackIframe(track, badgeEl);
         state.isPlaying = true;
         updatePlayStateUI();
       } else {
-        showToast('Stream unavailable—try YouTube Audio tab');
+        showToast('Stream unavailable—try another version');
         state.isPlaying = false;
         updatePlayStateUI();
       }
@@ -890,10 +865,6 @@
     if (state.activeEngine === 'audio' && audio.src !== SILENT_WAV) {
       state.isPlaying = true;
       updatePlayStateUI();
-      const track = state.queue[state.currentIndex];
-      if (track?.source === 'youtube') {
-        document.getElementById('audio-badge').textContent = 'YT M4A • LOCK-SCREEN';
-      }
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
       syncMediaSessionPosition();
     }
@@ -1682,7 +1653,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js?v=20').catch(() => {});
+    navigator.serviceWorker.register('/sw.js?v=19').catch(() => {});
   }
   initTopPicks();
   renderHomeRecent();
