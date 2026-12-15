@@ -176,8 +176,86 @@ async function handleCatalogSearch(request, ctx) {
 }
 
 // ==========================================
-// 2. OFFICIAL AUDIO RESOLVER & BYTE-RANGE PROXY
+// 2. STRICT MATCHING HELPERS & OFFICIAL AUDIO RESOLVER
 // ==========================================
+function normMatchText(str) {
+  return (str || '')
+    .toLowerCase()
+    .replace(/\(.*?\)|\[.*?\]/g, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isStrictCatalogMatch(candTitle, candArtist, targetTitle, targetArtist) {
+  const tTarget = normMatchText(targetTitle);
+  const aTarget = normMatchText(targetArtist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]);
+  const tCand = normMatchText(candTitle);
+  const aCand = normMatchText(candArtist);
+
+  if (!tTarget || !tCand) return false;
+  if (/\b(karaoke|instrumental|8d|slowed|reverb|nightcore|sped up|tribute|ringtone)\b/i.test(candTitle)) {
+    return false;
+  }
+
+  const titleOk =
+    tCand === tTarget ||
+    (tTarget.length >= 3 && (tCand.includes(tTarget) || tTarget.includes(tCand)));
+  const artistOk =
+    !aTarget ||
+    aTarget.length < 2 ||
+    aCand.includes(aTarget) ||
+    aTarget.includes(aCand);
+
+  return titleOk && artistOk;
+}
+
+function scoreYtAudioCandidate(ytTitle, ytChannel, targetTitle, targetArtist) {
+  const tTarget = normMatchText(targetTitle);
+  const aTarget = normMatchText(targetArtist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]);
+  const vTitle = normMatchText(ytTitle);
+  const vChan = normMatchText(ytChannel);
+  const combined = `${vTitle} ${vChan}`.trim();
+
+  if (!tTarget) return 0;
+
+  if (/\b(karaoke|instrumental|8d audio|slowed|reverb|nightcore|sped up|tutorial|reaction|cover by|cover)\b/i.test(ytTitle)) {
+    return -100;
+  }
+
+  let score = 0;
+
+  if (vTitle.includes(tTarget)) {
+    score += 100;
+  } else {
+    const titleTokens = tTarget.split(' ').filter((w) => w.length > 1);
+    const hits = titleTokens.filter((tok) => vTitle.includes(tok)).length;
+    if (!titleTokens.length || hits < Math.ceil(titleTokens.length * 0.7)) {
+      return -100;
+    }
+    score += hits * 25;
+  }
+
+  if (aTarget && aTarget.length >= 2) {
+    if (combined.includes(aTarget)) {
+      score += 80;
+    } else {
+      const artistTokens = aTarget.split(' ').filter((w) => w.length > 1);
+      const aHits = artistTokens.filter((tok) => combined.includes(tok)).length;
+      if (artistTokens.length && aHits === 0) {
+        return -100;
+      }
+      score += aHits * 25;
+    }
+  }
+
+  if (/\b(official audio|official lyric|lyric video|lyrics|audio|topic)\b/i.test(ytTitle) || /topic/i.test(ytChannel)) {
+    score += 30;
+  }
+
+  return score;
+}
+
 async function handleResolveAudio(request, env, ctx) {
   const url = new URL(request.url);
   const q = (url.searchParams.get('q') || '').trim();
@@ -195,9 +273,11 @@ async function handleResolveAudio(request, env, ctx) {
 
   const origin = url.origin;
   const candidates = [];
-  const baseTitleArtist = `${title} ${artist}`.trim() || q;
+  const cleanTitle = title.replace(/\(.*?\)|\[.*?\]/g, '').trim() || title;
+  const primaryArtist = artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
+  const baseTitleArtist = `${cleanTitle} ${primaryArtist}`.trim() || q;
 
-  // A. Check JioSaavn full-length 320kbps AAC first
+  // A. Check JioSaavn ONLY when both title AND artist strictly match
   const saavnHosts = [
     'https://saavn.sumit.co/api',
     'https://jiosaavn-api-privatecvc2.vercel.app'
@@ -218,6 +298,16 @@ async function handleResolveAudio(request, env, ctx) {
       const songs = sData?.data?.results || sData?.results || [];
       for (const song of songs) {
         if (Number(song.duration || 0) > 0 && Number(song.duration) < 45) continue;
+        const sTitle = song.name || song.title || '';
+        const sArtist =
+          song.artists?.primary?.map((a) => a.name).join(', ') ||
+          song.primaryArtists ||
+          '';
+
+        if (title && !isStrictCatalogMatch(sTitle, sArtist, cleanTitle, primaryArtist)) {
+          continue;
+        }
+
         const dl = song.downloadUrl || song.media_url;
         const bestUrl = Array.isArray(dl)
           ? (dl[dl.length - 1]?.url || dl[dl.length - 1]?.link)
@@ -230,11 +320,11 @@ async function handleResolveAudio(request, env, ctx) {
     } catch (_) {}
   }
 
-  // B. Search BOTH "Title Artist" (Lyric/MV - bypasses label Art-Track blocks) & "Title Artist official audio"
+  // B. Search YouTube & score every hit against exact Title + Artist
   const queries = [...new Set([
     `${baseTitleArtist} official lyric video`,
-    baseTitleArtist,
-    q || `${baseTitleArtist} official audio`
+    `${baseTitleArtist} official audio`,
+    baseTitleArtist
   ])];
 
   const searchResults = await Promise.all(
@@ -252,15 +342,28 @@ async function handleResolveAudio(request, env, ctx) {
     })
   );
 
+  const scoredVideos = [];
   const seenIds = new Set();
-  for (let i = 0; i < 4; i++) {
-    for (const list of searchResults) {
-      const hit = list[i];
-      if (hit?.id && !seenIds.has(hit.id)) {
-        seenIds.add(hit.id);
-        candidates.push(`${origin}/api/yt-stream?id=${encodeURIComponent(hit.id)}`);
+
+  for (const list of searchResults) {
+    for (const hit of list) {
+      if (!hit?.id || seenIds.has(hit.id)) continue;
+      seenIds.add(hit.id);
+
+      const score = title
+        ? scoreYtAudioCandidate(hit.title, hit.artist, cleanTitle, primaryArtist)
+        : 50;
+
+      if (score > 0) {
+        scoredVideos.push({ id: hit.id, score });
       }
     }
+  }
+
+  scoredVideos.sort((a, b) => b.score - a.score);
+
+  for (const v of scoredVideos.slice(0, 5)) {
+    candidates.push(`${origin}/api/yt-stream?id=${encodeURIComponent(v.id)}`);
   }
 
   return new Response(JSON.stringify({ urls: candidates.slice(0, 6) }), {
