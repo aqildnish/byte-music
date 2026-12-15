@@ -107,15 +107,15 @@ async function handleCatalogSearch(request, ctx) {
   if (cached) return cached;
 
   const endpoints = [
-    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=MY&media=music&entity=song&limit=20`, {
+    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=MY&media=music&entity=song&limit=50`, {
       headers: { 'User-Agent': SAFARI_UA }
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
 
-    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=US&media=music&entity=song&limit=15`, {
+    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=US&media=music&entity=song&limit=50`, {
       headers: { 'User-Agent': SAFARI_UA }
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
 
-    fetch(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=20`, {
+    fetch(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=40`, {
       headers: { 'User-Agent': SAFARI_UA }
     }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
   ];
@@ -174,7 +174,6 @@ async function handleCatalogSearch(request, ctx) {
 
   return resp;
 }
-
 // ==========================================
 // 2. STRICT MATCHING HELPERS & OFFICIAL AUDIO RESOLVER
 // ==========================================
