@@ -699,32 +699,83 @@
       if (track.isLocal || (track.source === 'saavn' && track.streamUrl)) {
         badgeEl.textContent = track.isLocal ? 'LOSSLESS • LOCAL' : '320KBPS AAC • LOCK-SCREEN';
         await playAudioUrlWithTimeout(track.isLocal ? track.localUrl : track.streamUrl, 7000);
-      } else {
-        // Keep silent loop active inside tap gesture so iOS Safari never revokes audio unlock
+      } else if (track.source === 'youtube') {
         badgeEl.textContent = 'EXTRACTING M4A...';
         audio.loop = true;
         audio.src = SILENT_WAV;
         await audio.play().catch(() => {});
 
-        let videoId = track.id;
-        if (track.source !== 'youtube' || String(track.id).startsWith('itunes-') || String(track.id).startsWith('deezer-')) {
-          const ytMatches = await searchTracks(`${track.title} ${track.artist} official audio`, 'youtube', state.ytApiKey);
-          if (ytMatches && ytMatches.length) {
-            videoId = ytMatches[0].id;
-            track._resolvedYtId = videoId;
+        const resolvedUrl = await resolveBestYoutubeAudioUrl(track.id);
+        if (attemptId !== state.playAttemptId) return;
+
+        await playAudioUrlWithTimeout(resolvedUrl || `/api/yt-stream?id=${encodeURIComponent(track.id)}`, 8000);
+        if (attemptId === state.playAttemptId && state.activeEngine === 'audio') {
+          badgeEl.textContent = 'YT M4A • LOCK-SCREEN';
+        }
+      } else {
+        // Official catalog track (itunes-song-* / deezer-*)
+        badgeEl.textContent = 'RESOLVING OFFICIAL AUDIO...';
+        audio.loop = true;
+        audio.src = SILENT_WAV;
+        await audio.play().catch(() => {});
+
+        const params = new URLSearchParams({
+          title: track.title || '',
+          artist: track.artist || '',
+          q: `${track.title} ${track.artist}`.trim()
+        });
+
+        let candidateUrls = [];
+        try {
+          const res = await fetch(`/api/resolve-audio?${params.toString()}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.urls)) candidateUrls = data.urls;
+          }
+        } catch (_) {}
+
+        // Save first YouTube video ID from resolved candidates for guaranteed fallback
+        for (const u of candidateUrls) {
+          const m = u.match(/[?&]id=([a-zA-Z0-9_-]{11})/);
+          if (m && m[1]) {
+            track._resolvedYtId = m[1];
+            break;
           }
         }
 
-        const resolvedUrl = await resolveBestYoutubeAudioUrl(videoId);
-        if (attemptId !== state.playAttemptId) return;
-
-        if (!resolvedUrl) {
-          throw new Error('No M4A stream resolved');
+        // Browser-side backup search if /api/resolve-audio returned nothing
+        if (!candidateUrls.length) {
+          const ytMatches = await searchTracks(`${track.title} ${track.artist} official audio`, 'youtube', state.ytApiKey);
+          if (ytMatches && ytMatches.length) {
+            track._resolvedYtId = ytMatches[0].id;
+            candidateUrls = ytMatches.slice(0, 3).map((v) => `/api/yt-stream?id=${encodeURIComponent(v.id)}`);
+          }
         }
 
-        await playAudioUrlWithTimeout(resolvedUrl, 6500);
+        if (attemptId !== state.playAttemptId) return;
+
+        let started = false;
+        for (let i = 0; i < candidateUrls.length; i++) {
+          if (attemptId !== state.playAttemptId) return;
+          const rawUrl = candidateUrls[i];
+          // Route external direct audio URLs through /api/audio-proxy to avoid iOS Safari CORS/Range blocks
+          const streamUrl = rawUrl.startsWith('/') || rawUrl.startsWith(window.location.origin)
+            ? rawUrl
+            : `/api/audio-proxy?u=${encodeURIComponent(rawUrl)}`;
+
+          try {
+            await playAudioUrlWithTimeout(streamUrl, i === 0 ? 8000 : 5000);
+            started = true;
+            break;
+          } catch (_) {}
+        }
+
+        if (!started) {
+          throw new Error('All official audio streams busy');
+        }
+
         if (attemptId === state.playAttemptId && state.activeEngine === 'audio') {
-          badgeEl.textContent = 'YT M4A • LOCK-SCREEN';
+          badgeEl.textContent = 'FULL AUDIO • LOCK-SCREEN';
         }
       }
 
@@ -740,7 +791,7 @@
         state.isPlaying = true;
         updatePlayStateUI();
       } else {
-        showToast('Tap play to start');
+        showToast('Stream unavailable—try YouTube Audio tab');
         state.isPlaying = false;
         updatePlayStateUI();
       }
