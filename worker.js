@@ -12,6 +12,10 @@ export default {
       });
     }
 
+    if (url.pathname === '/api/catalog-search') {
+      return handleCatalogSearch(request, ctx);
+    }
+
     if (url.pathname === '/api/resolve-audio') {
       return handleResolveAudio(request, env, ctx);
     }
@@ -83,7 +87,96 @@ async function getYoutubeVisitorData(ctx) {
 }
 
 // ==========================================
-// 1. OFFICIAL AUDIO RESOLVER & BYTE-RANGE PROXY
+// 1. OFFICIAL CATALOG SEARCH (iTunes MY + US + Deezer)
+// ==========================================
+async function handleCatalogSearch(request, ctx) {
+  const url = new URL(request.url);
+  const q = (url.searchParams.get('q') || '').trim();
+  const corsHeaders = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*'
+  };
+
+  if (!q) {
+    return new Response(JSON.stringify({ items: [] }), { status: 200, headers: corsHeaders });
+  }
+
+  const cacheKey = new Request(url.toString(), { method: 'GET' });
+  const cache = caches.default;
+  const cached = await cache.match(cacheKey);
+  if (cached) return cached;
+
+  const endpoints = [
+    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=MY&media=music&entity=song&limit=20`, {
+      headers: { 'User-Agent': SAFARI_UA }
+    }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+
+    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=US&media=music&entity=song&limit=15`, {
+      headers: { 'User-Agent': SAFARI_UA }
+    }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+
+    fetch(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=20`, {
+      headers: { 'User-Agent': SAFARI_UA }
+    }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+  ];
+
+  const [itunesMy, itunesUs, deezer] = await Promise.all(endpoints);
+  const seen = new Set();
+  const items = [];
+
+  for (const block of [itunesMy, itunesUs]) {
+    for (const item of block?.results || []) {
+      if (!item.trackName || !item.artistName) continue;
+      const key = `${item.trackName.toLowerCase().trim()}::${item.artistName.toLowerCase().trim()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      items.push({
+        id: `itunes-song-${item.trackId}`,
+        title: item.trackName,
+        artist: item.artistName,
+        album: item.collectionName || '',
+        cover: (item.artworkUrl100 || '').replace(/^http:\/\//i, 'https://').replace(/\/\d+x\d+bb\./, '/1200x1200bb.'),
+        duration: Math.round((item.trackTimeMillis || 0) / 1000),
+        source: 'itunes-meta'
+      });
+    }
+  }
+
+  for (const track of deezer?.data || []) {
+    if (!track.title || !track.artist?.name) continue;
+    const key = `${track.title.toLowerCase().trim()}::${track.artist.name.toLowerCase().trim()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    items.push({
+      id: `deezer-${track.id}`,
+      title: track.title,
+      artist: track.artist.name,
+      album: track.album?.title || '',
+      cover: (track.album?.cover_xl || track.album?.cover_big || track.album?.cover_medium || '').replace(/^http:\/\//i, 'https://'),
+      duration: Number(track.duration || 0),
+      source: 'itunes-meta'
+    });
+  }
+
+  const resp = new Response(JSON.stringify({ items }), {
+    status: 200,
+    headers: {
+      ...corsHeaders,
+      'Cache-Control': items.length ? 'public, max-age=3600, s-maxage=43200' : 'no-store'
+    }
+  });
+
+  if (items.length && ctx?.waitUntil) {
+    ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+  }
+
+  return resp;
+}
+
+// ==========================================
+// 2. OFFICIAL AUDIO RESOLVER & BYTE-RANGE PROXY
 // ==========================================
 async function handleResolveAudio(request, env, ctx) {
   const url = new URL(request.url);
@@ -159,7 +252,6 @@ async function handleResolveAudio(request, env, ctx) {
     })
   );
 
-  // Interleave results so Official Lyric Video / MV and Official Audio are both tried early
   const seenIds = new Set();
   for (let i = 0; i < 4; i++) {
     for (const list of searchResults) {
@@ -209,7 +301,7 @@ async function handleAudioProxy(request) {
 }
 
 // ==========================================
-// 2. VERIFIED YOUTUBE M4A STREAM PROXY
+// 3. VERIFIED YOUTUBE M4A STREAM PROXY
 // ==========================================
 async function handleYtStream(request, ctx) {
   const url = new URL(request.url);
@@ -605,7 +697,7 @@ async function handleYtDebug(request, ctx) {
 }
 
 // ==========================================
-// 3. YOUTUBE SEARCH ENDPOINT
+// 4. YOUTUBE SEARCH ENDPOINT
 // ==========================================
 async function handleYtSearch(request, env, ctx) {
   const url = new URL(request.url);
