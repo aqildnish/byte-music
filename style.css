@@ -134,3 +134,317 @@ body {
 }
 .interlude-dot:nth-child(2) { animation-delay: 0.2s; }
 .interlude-dot:nth-child(3) { animation-delay: 0.4s; }
+
+/* Liquid-glass visual treatment */
+:root {
+  color-scheme: dark;
+  --glass-fill: rgba(34, 30, 39, 0.58);
+  --glass-edge: rgba(255, 255, 255, 0.14);
+  --glass-highlight: rgba(255, 255, 255, 0.22);
+  --accent-glow: rgba(250, 36, 60, 0.2);
+}
+
+html {
+  background: #09080b;
+}
+
+body {
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(116, 35, 75, 0.2), transparent 38rem),
+    radial-gradient(ellipse at 100% 42%, rgba(69, 34, 103, 0.15), transparent 34rem),
+    #09080b;
+}
+
+#app-scroll {
+  background:
+    radial-gradient(ellipse at 70% 8%, rgba(250, 36, 60, 0.075), transparent 28rem),
+    radial-gradient(ellipse at 0% 50%, rgba(104, 49, 143, 0.08), transparent 30rem);
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    color 180ms ease,
+    transform 180ms ease;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.78);
+  outline-offset: 3px;
+}
+
+#view-home > header,
+#view-library > header {
+  text-shadow: 0 2px 24px rgba(255, 255, 255, 0.08);
+}
+
+#search-input,
+#home-search-suggestions,
+#youtube-captions,
+#youtube-quality,
+#new-playlist-name-input,
+#lyrics-picker-input,
+#engine-pref-select,
+#yt-api-key-input {
+  background-color: rgba(35, 32, 40, 0.66) !important;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 12px 32px rgba(0, 0, 0, 0.12);
+  backdrop-filter: blur(24px) saturate(155%);
+  -webkit-backdrop-filter: blur(24px) saturate(155%);
+}
+
+#search-input {
+  border-radius: 16px;
+}
+
+#search-input:focus {
+  border-color: rgba(255, 255, 255, 0.32);
+  box-shadow: 0 0 0 3px rgba(250, 36, 60, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.11);
+}
+
+.filter-pill:not([class*="bg-[#fa243c]"]) {
+  background: rgba(255, 255, 255, 0.07) !important;
+  border-color: rgba(255, 255, 255, 0.13) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+#home-dev-banner,
+#btn-about,
+#btn-settings,
+#btn-playlist-back,
+#btn-album-back,
+#lib-row-liked,
+#lib-row-queue,
+.pick-pl-row,
+.track-row,
+.grid-card,
+.artist-album-card,
+.custom-pl-card {
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 180ms ease;
+}
+
+#home-dev-banner {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.025)) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 18px 44px rgba(0, 0, 0, 0.16);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+}
+
+.chart-card {
+  border-color: rgba(255, 255, 255, 0.2) !important;
+  box-shadow: 0 24px 58px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.chart-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.2), transparent 28%, transparent 72%, rgba(255, 255, 255, 0.055));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.grid-card > div:first-child,
+.artist-album-card > div:first-child,
+.custom-pl-card > div:first-child,
+#playlist-cover-box,
+#view-album img#album-detail-cover {
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.32), 0 0 28px rgba(250, 36, 60, 0.07);
+}
+
+.track-row {
+  border-radius: 14px;
+}
+
+.track-row:active,
+.pick-pl-row:active,
+#lib-row-liked:active,
+#lib-row-queue:active {
+  background: rgba(255, 255, 255, 0.075) !important;
+}
+
+#mini-player {
+  background: linear-gradient(120deg, rgba(53, 47, 59, 0.82), rgba(24, 22, 29, 0.78)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.19) !important;
+  box-shadow:
+    0 18px 54px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.035);
+  backdrop-filter: blur(34px) saturate(175%);
+  -webkit-backdrop-filter: blur(34px) saturate(175%);
+}
+
+#mini-cover {
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+nav.fixed {
+  background: linear-gradient(180deg, rgba(34, 31, 39, 0.74), rgba(15, 14, 18, 0.84)) !important;
+  border-top-color: rgba(255, 255, 255, 0.15) !important;
+  box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  backdrop-filter: blur(32px) saturate(165%);
+  -webkit-backdrop-filter: blur(32px) saturate(165%);
+}
+
+nav.fixed .nav-btn {
+  transition: color 180ms ease, transform 180ms ease;
+}
+
+nav.fixed .nav-btn:active {
+  transform: scale(0.94);
+}
+
+#player-sheet {
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 50% 34%, rgba(65, 34, 72, 0.34), transparent 58%),
+    linear-gradient(155deg, #171219 0%, #0c0b10 48%, #08090d 100%) !important;
+}
+
+.mesh-bg {
+  position: absolute;
+  z-index: 0;
+  inset: -18%;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.9;
+  background:
+    radial-gradient(ellipse at 22% 26%, rgba(250, 36, 60, 0.34), transparent 34%),
+    radial-gradient(ellipse at 78% 24%, rgba(157, 69, 155, 0.3), transparent 35%),
+    radial-gradient(ellipse at 52% 74%, rgba(50, 88, 130, 0.2), transparent 36%);
+  filter: blur(36px) saturate(135%);
+  animation: liquidDrift 20s ease-in-out infinite alternate;
+}
+
+.mesh-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(9, 8, 12, 0.14), rgba(9, 8, 12, 0.48) 65%, rgba(9, 8, 12, 0.72));
+}
+
+@keyframes liquidDrift {
+  from { transform: translate3d(-2%, -1%, 0) scale(1); }
+  to { transform: translate3d(2%, 2%, 0) scale(1.09); }
+}
+
+#sheet-art-box {
+  border-color: rgba(255, 255, 255, 0.24) !important;
+  border-radius: 28px !important;
+}
+
+#sheet-art-box.playing {
+  box-shadow:
+    0 30px 80px rgba(0, 0, 0, 0.58),
+    0 0 46px var(--accent-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+#sheet-art-box.paused {
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+#sheet-art-box img {
+  border-radius: inherit;
+}
+
+#sheet-title {
+  text-shadow: 0 2px 20px rgba(0, 0, 0, 0.25);
+}
+
+#player-sheet button:not(#btn-play-pause):not(#btn-prev):not(#btn-next) {
+  -webkit-backdrop-filter: blur(14px);
+}
+
+#seek-slider,
+#volume-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.42)) !important;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.25);
+  outline: none;
+}
+
+#seek-slider::-webkit-slider-thumb,
+#volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.38);
+}
+
+#seek-slider::-moz-range-thumb,
+#volume-slider::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.38);
+}
+
+#track-action-modal > div,
+#playlist-picker-modal > div,
+#about-modal > div,
+#youtube-details-modal > div,
+#lyrics-picker-modal > div,
+#settings-modal > div {
+  background: linear-gradient(145deg, rgba(48, 43, 53, 0.9), rgba(25, 23, 29, 0.92)) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(32px) saturate(155%);
+  -webkit-backdrop-filter: blur(32px) saturate(155%);
+}
+
+#track-action-modal,
+#playlist-picker-modal,
+#about-modal,
+#youtube-details-modal,
+#lyrics-picker-modal,
+#settings-modal {
+  backdrop-filter: blur(18px) saturate(125%);
+  -webkit-backdrop-filter: blur(18px) saturate(125%);
+}
+
+#toast {
+  background: rgba(48, 43, 53, 0.88) !important;
+  border-color: rgba(255, 255, 255, 0.17) !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(24px) saturate(155%);
+  -webkit-backdrop-filter: blur(24px) saturate(155%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
