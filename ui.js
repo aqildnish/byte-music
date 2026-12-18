@@ -17,7 +17,7 @@
     activeTab: 'home',
     previousView: 'home',
     searchFilter: 'all',
-    searchResultsData: { official: [], youtube: [], lossless: [], videos: [] },
+    searchResultsData: { official: [], youtube: [], videos: [] },
     curatedCards: JSON.parse(localStorage.getItem('bytemusic_curated_charts_v1') || '[]'),
     currentArtistData: null,
     currentAlbumTracks: [],
@@ -417,9 +417,9 @@
             <button data-artist-name="${escapeHtml(t.artist)}" class="artist-link text-[13px] text-zinc-400 hover:text-white hover:underline truncate block max-w-full text-left">
               ${escapeHtml(t.artist)}
             </button>
-            ${t.source === 'internet-archive' ? `<a href="${escapeHtml(t.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-emerald-300 hover:underline">Internet Archive</a><span class="text-zinc-600"> · </span><a href="${escapeHtml(t.licenseUrl || t.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-emerald-300 hover:underline">License</a>` : ''}
+            ${t.losslessStreamUrl || t.source === 'internet-archive' ? `<a href="${escapeHtml(t.losslessArchiveUrl || t.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-emerald-300 hover:underline">Internet Archive</a><span class="text-zinc-600"> · </span><a href="${escapeHtml(t.losslessLicenseUrl || t.licenseUrl || t.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-emerald-300 hover:underline">License</a>` : ''}
           </div>
-          <span class="text-[9px] font-bold tracking-wider text-[#fa243c]">${isQueueList && t.isAutoplay ? 'RADIO' : t.source === 'internet-archive' ? escapeHtml(t.losslessFormat || 'LOSSLESS') : ''}</span>
+          <span class="text-[9px] font-bold tracking-wider text-[#fa243c]">${isQueueList && t.isAutoplay ? 'RADIO' : t.losslessStreamUrl ? `${escapeHtml(t.losslessFormat || 'LOSSLESS')} AVAILABLE` : t.source === 'internet-archive' ? escapeHtml(t.losslessFormat || 'LOSSLESS') : ''}</span>
           <span class="text-xs text-zinc-500 tabular-nums">${t.duration ? BytePlayer.formatTime(t.duration) : ''}</span>
           ${
             isQueueList
@@ -648,19 +648,17 @@
   function renderDualSearchResults() {
     const resultsEl = document.getElementById('search-results');
     const statusEl = document.getElementById('search-status');
-    const { official, youtube, lossless = [], videos = [] } = uiState.searchResultsData;
+    const { official, youtube, videos = [] } = uiState.searchResultsData;
 
     const showOfficial = uiState.searchFilter === 'all' || uiState.searchFilter === 'official';
     const showYoutube = uiState.searchFilter === 'all' || uiState.searchFilter === 'youtube';
-    const showLossless = uiState.searchFilter === 'all' || uiState.searchFilter === 'lossless';
     const showVideos = uiState.searchFilter === 'all' || uiState.searchFilter === 'videos';
 
     const visibleOfficial = showOfficial ? official : [];
     const visibleYoutube = showYoutube ? youtube : [];
-    const visibleLossless = showLossless ? lossless : [];
     const visibleVideos = showVideos ? videos : [];
 
-    if (!visibleOfficial.length && !visibleYoutube.length && !visibleLossless.length && !visibleVideos.length) {
+    if (!visibleOfficial.length && !visibleYoutube.length && !visibleVideos.length) {
       statusEl.textContent = 'No results found for this filter. Try switching to "All" or another query.';
       statusEl.classList.remove('hidden');
       resultsEl.innerHTML = '';
@@ -675,22 +673,9 @@
         <div class="space-y-1">
           <div class="flex items-center justify-between">
             <h2 class="text-base font-bold tracking-tight text-white">Official Music</h2>
-            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-400">320KBPS AAC • LOCK-SCREEN</span>
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-400">LOSSLESS FIRST • UP TO 320KBPS AAC</span>
           </div>
           <div id="search-sec-official" class="divide-y divide-white/10"></div>
-        </div>
-      `;
-    }
-
-    if (visibleLossless.length) {
-      html += `
-        <div class="space-y-1">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-base font-bold tracking-tight text-white">Free Lossless Audio</h2>
-            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-300">FLAC / ALAC / WAV • CC / PUBLIC DOMAIN</span>
-          </div>
-          <p class="text-[11px] text-zinc-500">Internet Archive results with a stated free license and a lossless file.</p>
-          <div id="search-sec-lossless" class="divide-y divide-white/10"></div>
         </div>
       `;
     }
@@ -723,7 +708,6 @@
 
     if (visibleOfficial.length) renderTrackRows(document.getElementById('search-sec-official'), visibleOfficial);
     if (visibleYoutube.length) renderTrackRows(document.getElementById('search-sec-youtube'), visibleYoutube);
-    if (visibleLossless.length) renderTrackRows(document.getElementById('search-sec-lossless'), visibleLossless);
     if (visibleVideos.length) renderTrackRows(document.getElementById('search-sec-videos'), visibleVideos);
   }
 
@@ -738,7 +722,7 @@
     const cancelBtn = document.getElementById('btn-search-cancel');
 
     if (!query.trim()) {
-      uiState.searchResultsData = { official: [], youtube: [], lossless: [], videos: [] };
+      uiState.searchResultsData = { official: [], youtube: [], videos: [] };
       resultsEl.innerHTML = '';
       document.getElementById('home-search-suggestions').classList.add('hidden');
       document.getElementById('search-input').setAttribute('aria-expanded', 'false');
@@ -756,7 +740,7 @@
     pillsEl.classList.remove('hidden');
     updateFilterPillsUI();
 
-    statusEl.textContent = `Searching free lossless audio, official music, YouTube audio and video for "${query}"...`;
+    statusEl.textContent = `Searching official music, YouTube audio and video for "${query}"...`;
     statusEl.classList.remove('hidden');
 
     BytePlayer.ensureYtPlayer();

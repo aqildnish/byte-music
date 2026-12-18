@@ -593,7 +593,7 @@ window.ByteAPI = (() => {
     return tracks;
   }
 
-  async function searchFreeLosslessTracks(query) {
+  async function searchLicensedLosslessTracks(query) {
     const cleanQuery = (query || '').trim();
     if (!cleanQuery) return [];
 
@@ -647,11 +647,12 @@ window.ByteAPI = (() => {
           const licenseUrl = /^https?:\/\//i.test(metadata.metadata?.licenseurl || '')
             ? metadata.metadata.licenseurl
             : archiveUrl;
+          const creator = Array.isArray(doc.creator) ? doc.creator.join(', ') : (doc.creator || '');
           return {
             id: `archive-${doc.identifier}-${file.name}`,
-            source: 'internet-archive',
-            title: doc.title || trackTitle || 'Public-domain recording',
-            artist: Array.isArray(doc.creator) ? doc.creator.join(', ') : (doc.creator || 'Internet Archive'),
+            title: trackTitle || doc.title || 'Public-domain recording',
+            artist: creator || 'Internet Archive',
+            archiveCreator: creator,
             cover: `https://archive.org/services/img/${encodeURIComponent(doc.identifier)}`,
             duration: 0,
             streamUrl: `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${filename}`,
@@ -670,6 +671,37 @@ window.ByteAPI = (() => {
     } catch (_) {
       return [];
     }
+  }
+
+  function normalizeArchiveTrackTitle(title) {
+    return normalizeText(String(title || '')
+      .replace(/\.(flac|alac|wav|aiff?)$/i, '')
+      .replace(/^(?:(?:cd|disc)\s*\d+[\s._-]*)?\d{1,3}[\s._-]+/i, ''));
+  }
+
+  function attachLosslessStreams(officialTracks, losslessTracks) {
+    return officialTracks.map((track) => {
+      const title = normalizeArchiveTrackTitle(track.title);
+      const artist = normalizeText(track.artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]);
+      if (!title || artist.length < 3) return track;
+
+      const match = losslessTracks.find((candidate) => {
+        const candidateTitle = normalizeArchiveTrackTitle(candidate.title);
+        const candidateArtist = normalizeText(candidate.archiveCreator);
+        return candidateTitle === title &&
+          candidateArtist.length >= 3 &&
+          (candidateArtist.includes(artist) || artist.includes(candidateArtist));
+      });
+
+      if (!match) return track;
+      return {
+        ...track,
+        losslessStreamUrl: match.streamUrl,
+        losslessFormat: match.losslessFormat,
+        losslessArchiveUrl: match.archiveUrl,
+        losslessLicenseUrl: match.licenseUrl
+      };
+    });
   }
 
   async function searchYoutubeVideos(query, customApiKey = '') {
@@ -735,14 +767,16 @@ window.ByteAPI = (() => {
     const [officialRes, youtubeRes, losslessRes, videoRes] = await Promise.allSettled([
       searchOfficialTracks(query),
       searchYoutubeTracks(query, customApiKey),
-      searchFreeLosslessTracks(query),
+      searchLicensedLosslessTracks(query),
       searchYoutubeVideos(query, customApiKey)
     ]);
 
+    const official = officialRes.status === 'fulfilled' ? officialRes.value : [];
+    const lossless = losslessRes.status === 'fulfilled' ? losslessRes.value : [];
+
     return {
-      official: officialRes.status === 'fulfilled' ? officialRes.value : [],
+      official: attachLosslessStreams(official, lossless),
       youtube: youtubeRes.status === 'fulfilled' ? youtubeRes.value : [],
-      lossless: losslessRes.status === 'fulfilled' ? losslessRes.value : [],
       videos: videoRes.status === 'fulfilled' ? videoRes.value : []
     };
   }
@@ -844,7 +878,6 @@ window.ByteAPI = (() => {
     searchYoutubeTracks,
     searchDualCatalog,
     searchTracks,
-    searchFreeLosslessTracks,
     searchYoutubeVideos,
     fetchYoutubeVideoDetails,
     fetchLyrics,

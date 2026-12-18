@@ -512,17 +512,27 @@ window.BytePlayer = (() => {
 
     try {
       let played = false;
+      let playedLossless = false;
 
-      if (track.streamUrl) {
-        badgeEl.textContent = track.source === 'internet-archive'
-          ? `${track.losslessFormat || 'LOSSLESS'} • FREE ARCHIVE AUDIO`
-          : 'OFFICIAL AUDIO • LOCK-SCREEN';
+      if (track.losslessStreamUrl) {
+        badgeEl.textContent = `TRYING ${track.losslessFormat || 'LOSSLESS'} AUDIO...`;
+        try {
+          await playFullAudioUrlWithTimeout(track.losslessStreamUrl, 7000);
+          played = true;
+          playedLossless = true;
+        } catch (_) {}
+        if (attemptId !== state.playAttemptId) return;
+      }
+
+      if (!played && track.streamUrl) {
+        badgeEl.textContent = 'LOADING OFFICIAL AUDIO...';
         try {
           await playFullAudioUrlWithTimeout(track.streamUrl, 7000);
           played = true;
         } catch (_) {
           track.streamUrl = '';
         }
+        if (attemptId !== state.playAttemptId) return;
       }
 
       if (!played && track.source !== 'internet-archive') {
@@ -544,9 +554,11 @@ window.BytePlayer = (() => {
       if (attemptId !== state.playAttemptId) return;
       if (!played) throw new Error('Full audio stream unavailable');
 
-      badgeEl.textContent = track.source === 'internet-archive'
-        ? `${track.losslessFormat || 'LOSSLESS'} • FREE ARCHIVE AUDIO`
-        : 'OFFICIAL AUDIO • LOCK-SCREEN';
+      badgeEl.textContent = playedLossless
+        ? `${track.losslessFormat || 'LOSSLESS'} • OPEN-LICENSE AUDIO`
+        : track.source === 'internet-archive'
+          ? `${track.losslessFormat || 'LOSSLESS'} • FREE ARCHIVE AUDIO`
+          : 'OFFICIAL AUDIO • LOCK-SCREEN';
       state.isPlaying = true;
       updatePlayStateUI();
       if ('mediaSession' in navigator) {

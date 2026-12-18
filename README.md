@@ -10,8 +10,9 @@ bytemusic/
 ├── manifest.json   # (Keep as-is)
 └── sw.js           # Updated to cache the split CSS & JS files
 
-Search includes official audio, YouTube audio/video, and free Internet Archive
-recordings only when a Creative Commons/public-domain license and a lossless
-file are both present. YouTube video playback uses the official embedded player;
+Playback prefers a title-and-artist-matched Internet Archive lossless file when
+it has a Creative Commons/public-domain license, and falls back to official AAC
+audio when no compatible lossless file is available. YouTube search includes
+audio and video; video playback uses the official embedded player;
 captions, quality selection, PiP, and comments depend on YouTube/browser support,
 and comments/video metadata require a YouTube Data API v3 key in Settings.
