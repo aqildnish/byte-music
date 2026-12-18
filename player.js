@@ -1,5 +1,5 @@
 window.BytePlayer = (() => {
-  const { FALLBACK_COVER, fetchHdArtwork, resolveDirectAudioStream, searchTracks } = window.ByteAPI;
+  const { FALLBACK_COVER, fetchHdArtwork, resolveDirectAudioTrack, searchTracks } = window.ByteAPI;
   const ByteLyrics = window.ByteLyrics;
 
   const SILENT_WAV =
@@ -400,7 +400,7 @@ window.BytePlayer = (() => {
   // Resolves FULL-LENGTH direct audio stream URLs (M4A/MP3/Opus) for HTML5 <audio>
   // Never uses 30s previews and never opens a video iframe!
   async function resolvePureAudioUrls(title, artist) {
-    const urls = [];
+    const streams = [];
     const cleanTitle = title.replace(/\(.*?\)|\[.*?\]/g, '').trim();
     const primaryArtist = artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
     const query = `${cleanTitle || title} ${primaryArtist} official audio`.trim();
@@ -410,20 +410,20 @@ window.BytePlayer = (() => {
         `/api/resolve-audio?title=${encodeURIComponent(cleanTitle || title)}&artist=${encodeURIComponent(primaryArtist)}&q=${encodeURIComponent(query)}`,
         9000
       ),
-      resolveDirectAudioStream(title, artist)
+      resolveDirectAudioTrack(title, artist)
     ]);
+
+    if (saavnDirect?.streamUrl) {
+      streams.push({ url: saavnDirect.streamUrl, bitrate: saavnDirect.streamBitrate || '' });
+    }
 
     if (Array.isArray(workerRes?.urls)) {
       workerRes.urls.forEach((u) => {
-        if (u && !urls.includes(u)) urls.push(u);
+        if (u && !streams.some((stream) => stream.url === u)) streams.push({ url: u, bitrate: '' });
       });
     }
 
-    if (saavnDirect && !urls.includes(saavnDirect)) {
-      urls.push(saavnDirect);
-    }
-
-    return urls;
+    return streams;
   }
 
   async function startYoutubePlayer(videoId, badgeEl) {
@@ -537,14 +537,15 @@ window.BytePlayer = (() => {
 
       if (!played && track.source !== 'internet-archive') {
         badgeEl.textContent = 'LOADING FULL AUDIO...';
-        const candidateUrls = await resolvePureAudioUrls(track.title, track.artist);
+        const candidateStreams = await resolvePureAudioUrls(track.title, track.artist);
         if (attemptId !== state.playAttemptId) return;
 
-        for (const candidateUrl of candidateUrls) {
+        for (const candidate of candidateStreams) {
           if (attemptId !== state.playAttemptId) return;
           try {
-            await playFullAudioUrlWithTimeout(candidateUrl, 7500);
-            track.streamUrl = candidateUrl;
+            await playFullAudioUrlWithTimeout(candidate.url, 7500);
+            track.streamUrl = candidate.url;
+            track.streamBitrate = candidate.bitrate;
             played = true;
             break;
           } catch (_) {}
@@ -554,11 +555,16 @@ window.BytePlayer = (() => {
       if (attemptId !== state.playAttemptId) return;
       if (!played) throw new Error('Full audio stream unavailable');
 
-      badgeEl.textContent = playedLossless
-        ? `${track.losslessFormat || 'LOSSLESS'} • OPEN-LICENSE AUDIO`
-        : track.source === 'internet-archive'
-          ? `${track.losslessFormat || 'LOSSLESS'} • FREE ARCHIVE AUDIO`
-          : 'OFFICIAL AUDIO • LOCK-SCREEN';
+      const isLosslessPlayback = playedLossless || track.source === 'internet-archive';
+      const qualityLabel = isLosslessPlayback
+        ? `${track.losslessFormat || 'LOSSLESS'} LOSSLESS`
+        : track.streamBitrate
+          ? `${String(track.streamBitrate).toUpperCase()} AAC`
+          : 'QUALITY UNKNOWN';
+      const sourceLabel = track.source === 'internet-archive'
+        ? 'OPEN-LICENSE AUDIO • LOCK-SCREEN'
+        : 'OFFICIAL AUDIO • LOCK-SCREEN';
+      badgeEl.textContent = `${sourceLabel} • ${qualityLabel}`;
       state.isPlaying = true;
       updatePlayStateUI();
       if ('mediaSession' in navigator) {

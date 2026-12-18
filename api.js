@@ -326,15 +326,16 @@ window.ByteAPI = (() => {
   }
 
   function pickSaavnStream(downloadUrls) {
-    if (!Array.isArray(downloadUrls) || !downloadUrls.length) return '';
+    if (!Array.isArray(downloadUrls) || !downloadUrls.length) return null;
     const order = ['320kbps', '160kbps', '96kbps', '48kbps'];
     for (const q of order) {
       const match = downloadUrls.find((d) => d.quality === q);
       const link = match?.url || match?.link;
-      if (link) return toHttps(link);
+      if (link) return { url: toHttps(link), bitrate: match.quality || '' };
     }
     const last = downloadUrls[downloadUrls.length - 1];
-    return toHttps(last?.url || last?.link || '');
+    const link = last?.url || last?.link || '';
+    return link ? { url: toHttps(link), bitrate: last?.quality || '' } : null;
   }
 
   function pickSaavnImage(images) {
@@ -411,8 +412,8 @@ window.ByteAPI = (() => {
         const results = json?.data?.results || json?.results || [];
         const tracks = results
           .map((item) => {
-            const streamUrl = pickSaavnStream(item.downloadUrl);
-            if (!streamUrl) return null;
+            const stream = pickSaavnStream(item.downloadUrl);
+            if (!stream?.url) return null;
             const artistStr =
               item.artists?.primary?.map((a) => a.name).join(', ') ||
               item.primaryArtists ||
@@ -424,7 +425,8 @@ window.ByteAPI = (() => {
               artist: decodeHtml(artistStr),
               cover: pickSaavnImage(item.image),
               duration: Number(item.duration || 0),
-              streamUrl
+              streamUrl: stream.url,
+              streamBitrate: stream.bitrate
             };
           })
           .filter(Boolean);
@@ -435,8 +437,8 @@ window.ByteAPI = (() => {
     return [];
   }
 
-  // Strict stream resolver called by player.js when playing an itunes-meta track
-  async function resolveDirectAudioStream(title, artist) {
+  // Strict Saavn match used for fallback playback with bitrate metadata.
+  async function resolveDirectAudioTrack(title, artist) {
     const q = `${title} ${artist}`.trim();
     const candidates = await searchSaavnDirect(q);
     if (!candidates.length) return null;
@@ -456,10 +458,15 @@ window.ByteAPI = (() => {
         primaryArtist.length >= 3 && (cArtist.includes(primaryArtist) || primaryArtist.includes(cArtist));
 
       if (titleMatches && artistMatches && c.streamUrl) {
-        return c.streamUrl;
+        return c;
       }
     }
     return null;
+  }
+
+  async function resolveDirectAudioStream(title, artist) {
+    const track = await resolveDirectAudioTrack(title, artist);
+    return track?.streamUrl || null;
   }
 
   async function searchOfficialTracks(query) {
@@ -873,6 +880,7 @@ window.ByteAPI = (() => {
     fetchChartEntries,
     fetchArtistProfile,
     fetchAlbumTracks,
+    resolveDirectAudioTrack,
     resolveDirectAudioStream,
     searchOfficialTracks,
     searchYoutubeTracks,

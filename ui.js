@@ -808,8 +808,15 @@
   });
   searchInput.addEventListener('focus', () => renderSearchSuggestions(searchInput.value));
   searchInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      document.getElementById('home-search-suggestions').classList.add('hidden');
+    const dropdown = document.getElementById('home-search-suggestions');
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      clearTimeout(searchTimer);
+      dropdown.classList.add('hidden');
+      searchInput.setAttribute('aria-expanded', 'false');
+      handleSearch(searchInput.value);
+    } else if (event.key === 'Escape') {
+      dropdown.classList.add('hidden');
       searchInput.setAttribute('aria-expanded', 'false');
     }
   });
