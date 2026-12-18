@@ -1,5 +1,5 @@
 window.BytePlayer = (() => {
-  const { FALLBACK_COVER, fetchHdArtwork, resolveDirectAudioStream } = window.ByteAPI;
+  const { FALLBACK_COVER, fetchHdArtwork, resolveDirectAudioStream, searchTracks } = window.ByteAPI;
   const ByteLyrics = window.ByteLyrics;
 
   const SILENT_WAV =
@@ -46,6 +46,11 @@ window.BytePlayer = (() => {
     queue: [],
     currentIndex: -1,
     isPlaying: false,
+    autoplay: localStorage.getItem('bytemusic_autoplay') !== 'false',
+    autoplayRecommendationsFor: '',
+    autoplayRecommendations: [],
+    autoplayRecommendationPromise: null,
+    autoplayRequestId: 0,
     shuffle: false,
     repeat: false,
     sheetMode: 'art',
@@ -177,13 +182,18 @@ window.BytePlayer = (() => {
             if (e.data === YT.PlayerState.PLAYING) {
               state.isPlaying = true;
               updatePlayStateUI();
+              if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
               startYtProgressLoop();
             } else if (e.data === YT.PlayerState.PAUSED) {
               state.isPlaying = false;
               updatePlayStateUI();
+              if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
               stopYtProgressLoop();
             } else if (e.data === YT.PlayerState.ENDED) {
               stopYtProgressLoop();
+              state.isPlaying = false;
+              updatePlayStateUI();
+              if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none';
               playNext();
             }
           },
@@ -430,6 +440,8 @@ window.BytePlayer = (() => {
     primeAudioGesture();
     state.queue = list.map((t) => ({ ...t }));
     state.currentIndex = index;
+    state.autoplayRecommendationsFor = '';
+    state.autoplayRecommendations = [];
     await startCurrentTrack();
   }
 
@@ -439,6 +451,9 @@ window.BytePlayer = (() => {
 
     const attemptId = ++state.playAttemptId;
     activateIosPlaybackSession();
+    if (state.autoplay && state.currentIndex === state.queue.length - 1) {
+      prepareAutoplayRecommendations(track);
+    }
 
     const badgeEl = document.getElementById('audio-badge');
 
@@ -551,10 +566,135 @@ window.BytePlayer = (() => {
       if (!state.isPlaying) togglePlay();
       return;
     }
-    state.currentIndex = state.shuffle
-      ? Math.floor(Math.random() * state.queue.length)
-      : (state.currentIndex + 1) % state.queue.length;
-    startCurrentTrack();
+
+    const nextIndexes = state.queue
+      .map((_, index) => index)
+      .filter((index) => index !== state.currentIndex);
+    if (state.shuffle && nextIndexes.length) {
+      state.currentIndex = nextIndexes[Math.floor(Math.random() * nextIndexes.length)];
+      startCurrentTrack();
+      return;
+    }
+    if (state.currentIndex + 1 < state.queue.length) {
+      state.currentIndex += 1;
+      startCurrentTrack();
+      return;
+    }
+    if (state.repeat === 'all') {
+      state.currentIndex = 0;
+      startCurrentTrack();
+      return;
+    }
+    if (!state.autoplay) {
+      state.isPlaying = false;
+      updatePlayStateUI();
+      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none';
+      return;
+    }
+
+    const currentTrack = getCurrentTrack();
+    const playbackAttempt = state.playAttemptId;
+    prepareAutoplayRecommendations(currentTrack).then((recommendations) => {
+      if (
+        state.playAttemptId !== playbackAttempt ||
+        !state.autoplay ||
+        getCurrentTrack()?.id !== currentTrack?.id
+      ) return;
+      if (state.currentIndex + 1 < state.queue.length) {
+        state.currentIndex += 1;
+        startCurrentTrack();
+        return;
+      }
+      const next = recommendations[0];
+      if (!next) {
+        state.isPlaying = false;
+        updatePlayStateUI();
+        if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none';
+        toast('No autoplay recommendation found');
+        return;
+      }
+      state.queue.push({ ...next, isAutoplay: true });
+      state.currentIndex += 1;
+      notifyUI();
+      startCurrentTrack();
+    });
+  }
+
+  function prepareAutoplayRecommendations(track) {
+    if (!track || !state.autoplay) return Promise.resolve([]);
+    if (state.autoplayRecommendationsFor === track.id) {
+      return state.autoplayRecommendationPromise || Promise.resolve(state.autoplayRecommendations);
+    }
+
+    const requestId = ++state.autoplayRequestId;
+    state.autoplayRecommendationsFor = track.id;
+    state.autoplayRecommendations = [];
+    state.autoplayRecommendationPromise = (async () => {
+      const primaryArtist = (track.artist || '')
+        .split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]
+        .replace(/- Topic/i, '')
+        .trim();
+      if (!primaryArtist) return [];
+
+      const query = track.source === 'youtube'
+        ? `${primaryArtist} live performance`
+        : primaryArtist;
+      const found = await searchTracks(query, state.enginePref, state.ytApiKey);
+      if (requestId !== state.autoplayRequestId || getCurrentTrack()?.id !== track.id) return [];
+
+      const seen = new Set([
+        ...state.recent.map((item) => `${item.source}:${item.id}`),
+        ...state.queue.map((item) => `${item.source}:${item.id}`)
+      ]);
+      const personalTracks = [
+        ...state.liked,
+        ...state.playlists.flatMap((playlist) => playlist.tracks || [])
+      ];
+      const likedArtists = new Set(state.liked.map((item) => (item.artist || '').toLowerCase()));
+      const recentArtists = new Set(state.recent.map((item) => (item.artist || '').toLowerCase()));
+      const currentArtist = primaryArtist.toLowerCase();
+
+      const ranked = [...found, ...personalTracks]
+        .filter((item) => item?.id && item.title && !seen.has(`${item.source}:${item.id}`))
+        .map((item, index) => {
+          const artist = (item.artist || '').toLowerCase();
+          let score = Math.max(0, 12 - index);
+          if (artist === currentArtist) score += 40;
+          else if (artist.includes(currentArtist) || currentArtist.includes(artist)) score += 24;
+          if (state.liked.some((liked) => liked.id === item.id && liked.source === item.source)) score += 24;
+          if (state.playlists.some((playlist) =>
+            (playlist.tracks || []).some((saved) => saved.id === item.id && saved.source === item.source)
+          )) score += 12;
+          if (likedArtists.has(artist)) score += 18;
+          if (recentArtists.has(artist)) score += 6;
+          if (item.source === track.source) score += 4;
+          if (Number(item.duration) >= 60) score += 3;
+          return { track: item, score };
+        })
+        .sort((a, b) => b.score - a.score)
+        .map(({ track: item }) => item);
+
+      state.autoplayRecommendations = ranked;
+      return ranked;
+    })().catch((error) => {
+      if (requestId === state.autoplayRequestId) {
+        state.autoplayRecommendations = [];
+        state.autoplayRecommendationPromise = null;
+      }
+      console.error('Unable to prepare autoplay recommendations', error);
+      return [];
+    });
+    return state.autoplayRecommendationPromise;
+  }
+
+  function toggleAutoplay() {
+    state.autoplay = !state.autoplay;
+    localStorage.setItem('bytemusic_autoplay', String(state.autoplay));
+    if (state.autoplay && getCurrentTrack() && state.currentIndex === state.queue.length - 1) {
+      prepareAutoplayRecommendations(getCurrentTrack());
+    }
+    notifyUI();
+    toast(`Autoplay ${state.autoplay ? 'On' : 'Off'}`);
   }
 
   function playPrev() {
@@ -704,14 +844,15 @@ window.BytePlayer = (() => {
   }
 
   function syncMediaSessionPosition() {
-    if (!('mediaSession' in navigator) || state.activeEngine !== 'audio') return;
-    const dur = audio.duration;
-    const cur = audio.currentTime;
+    if (!('mediaSession' in navigator)) return;
+    const isYoutube = state.activeEngine === 'youtube' && state.ytReady;
+    const dur = isYoutube ? (state.ytPlayer.getDuration?.() || 0) : audio.duration;
+    const cur = isYoutube ? (state.ytPlayer.getCurrentTime?.() || 0) : audio.currentTime;
     if (Number.isFinite(dur) && dur > 0 && cur >= 0 && cur <= dur) {
       try {
         navigator.mediaSession.setPositionState({
           duration: dur,
-          playbackRate: audio.paused ? 0 : 1,
+          playbackRate: state.isPlaying ? 1 : 0,
           position: cur
         });
       } catch (_) {}
@@ -732,6 +873,7 @@ window.BytePlayer = (() => {
     state.ytTimer = setInterval(() => {
       if (state.activeEngine === 'youtube' && state.ytReady) {
         updateProgressBar(state.ytPlayer.getCurrentTime?.() || 0, state.ytPlayer.getDuration?.() || 0);
+        syncMediaSessionPosition();
       }
     }, 250);
   }
@@ -762,7 +904,12 @@ window.BytePlayer = (() => {
     }
   });
   audio.addEventListener('ended', () => {
-    if (state.activeEngine === 'audio' && audio.src !== SILENT_WAV) playNext();
+    if (state.activeEngine === 'audio' && audio.src !== SILENT_WAV) {
+      state.isPlaying = false;
+      updatePlayStateUI();
+      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none';
+      playNext();
+    }
   });
   audio.addEventListener('timeupdate', () => {
     if (state.activeEngine === 'audio' && audio.src !== SILENT_WAV) {
@@ -790,8 +937,12 @@ window.BytePlayer = (() => {
     navigator.mediaSession.setActionHandler('previoustrack', playPrev);
     navigator.mediaSession.setActionHandler('nexttrack', playNext);
     navigator.mediaSession.setActionHandler('seekto', (d) => {
-      if (d.seekTime != null && state.activeEngine === 'audio') {
+      if (d.seekTime == null) return;
+      if (state.activeEngine === 'audio') {
         audio.currentTime = d.seekTime;
+        syncMediaSessionPosition();
+      } else if (state.ytReady) {
+        state.ytPlayer.seekTo(d.seekTime, true);
         syncMediaSessionPosition();
       }
     });
@@ -1125,6 +1276,7 @@ window.BytePlayer = (() => {
     playTrackFromList,
     togglePlay,
     playNext,
+    toggleAutoplay,
     playPrev,
     seekToSeconds,
     seekToPercent,

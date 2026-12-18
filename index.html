@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#000000" />
   <title>ByteMusic</title>
 
-  <link rel="manifest" href="manifest.json?v=22" />
+  <link rel="manifest" href="manifest.json?v=23" />
   <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='%23ff2d55'/><stop offset='100%' stop-color='%23c8102e'/></linearGradient></defs><rect width='180' height='180' rx='40' fill='url(%23g)'/><path d='M68 122V58l54-12v64' fill='none' stroke='%23fff' stroke-width='11' stroke-linecap='round' stroke-linejoin='round'/><circle cx='56' cy='122' r='14' fill='%23fff'/><circle cx='110' cy='110' r='14' fill='%23fff'/></svg>" />
 
   <script src="https://cdn.tailwindcss.com"></script>
@@ -385,6 +385,9 @@
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
               <span id="repeat-label">Repeat</span>
             </button>
+            <button id="btn-autoplay" aria-pressed="true" class="px-3 py-1.5 rounded-lg bg-[#fa243c] text-xs font-semibold text-white transition">
+              Autoplay On
+            </button>
           </div>
           <button id="btn-clear-queue" class="px-3 py-1.5 rounded-lg bg-white/10 text-xs font-semibold text-rose-400 active:scale-95 transition">
             Clear
@@ -563,9 +566,12 @@
         <input id="yt-api-key-input" type="text" placeholder="AIzaSy... (Leave blank for built-in search)"
           class="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none" />
       </div>
+      <p class="text-[11px] leading-relaxed text-zinc-500">
+        YouTube tracks play through the embedded YouTube player. Lock-screen and background playback depend on YouTube and your browser/device; they cannot be guaranteed. Official audio and local files use the app's media controls.
+      </p>
 
       <button id="btn-force-update" class="w-full py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-white active:bg-white/20 transition">
-        Reload &amp; Clear App Cache (v22)
+        Reload &amp; Clear App Cache (v23)
       </button>
       <button id="btn-close-settings" class="w-full py-2.5 rounded-xl bg-[#fa243c] font-semibold text-sm">Done</button>
     </div>
@@ -573,9 +579,9 @@
 
   <div id="toast" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-800/95 border border-white/10 text-xs font-medium text-white shadow-xl opacity-0 pointer-events-none transition-opacity duration-300"></div>
 
-  <script src="api.js?v=22"></script>
-  <script src="lyrics.js?v=22"></script>
-  <script src="player.js?v=22"></script>
-  <script src="ui.js?v=22"></script>
+  <script src="api.js?v=23"></script>
+  <script src="lyrics.js?v=23"></script>
+  <script src="player.js?v=23"></script>
+  <script src="ui.js?v=23"></script>
 </body>
 </html>

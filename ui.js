@@ -378,6 +378,7 @@
               ${escapeHtml(t.artist)}
             </button>
           </div>
+          <span class="text-[9px] font-bold tracking-wider text-[#fa243c]">${isQueueList && t.isAutoplay ? 'RADIO' : ''}</span>
           <span class="text-xs text-zinc-500 tabular-nums">${t.duration ? BytePlayer.formatTime(t.duration) : ''}</span>
           ${
             isQueueList
@@ -646,6 +647,13 @@
 
   function renderSheetQueue() {
     document.getElementById('queue-count').textContent = pState.queue.length;
+    const autoplayBtn = document.getElementById('btn-autoplay');
+    autoplayBtn.textContent = `Autoplay ${pState.autoplay ? 'On' : 'Off'}`;
+    autoplayBtn.setAttribute('aria-pressed', String(pState.autoplay));
+    autoplayBtn.classList.toggle('bg-[#fa243c]', pState.autoplay);
+    autoplayBtn.classList.toggle('text-white', pState.autoplay);
+    autoplayBtn.classList.toggle('bg-white/10', !pState.autoplay);
+    autoplayBtn.classList.toggle('text-white/70', !pState.autoplay);
     renderTrackRows(document.getElementById('sheet-queue-list'), pState.queue, pState.currentIndex, true);
   }
 
@@ -879,6 +887,7 @@
   document.getElementById('btn-clear-queue').addEventListener('click', () => {
     BytePlayer.clearUpcomingQueue();
   });
+  document.getElementById('btn-autoplay').addEventListener('click', BytePlayer.toggleAutoplay);
 
   document.getElementById('btn-refresh-picks').addEventListener('click', () => {
     showToast('Refreshing charts...');
@@ -925,7 +934,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=21').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=23').catch(() => {});
   }
 
   renderHomeRecent();
