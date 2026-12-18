@@ -43,6 +43,8 @@ window.BytePlayer = (() => {
     ytReady: false,
     ytTimer: null,
     ytPendingId: null,
+    ytCaptionLanguage: localStorage.getItem('bytemusic_yt_captions') || 'off',
+    ytPlaybackQuality: localStorage.getItem('bytemusic_yt_quality') || 'default',
     queue: [],
     currentIndex: -1,
     isPlaying: false,
@@ -168,6 +170,13 @@ window.BytePlayer = (() => {
         events: {
           onReady: () => {
             state.ytReady = true;
+            const iframe = state.ytPlayer.getIframe?.();
+            if (iframe) {
+              const allow = iframe.getAttribute('allow') || '';
+              if (!allow.includes('picture-in-picture')) {
+                iframe.setAttribute('allow', `${allow}; picture-in-picture`.replace(/^;\s*/, ''));
+              }
+            }
             syncVisualStage();
             if (state.ytPendingId && state.activeEngine === 'youtube') {
               const vid = state.ytPendingId;
@@ -183,6 +192,7 @@ window.BytePlayer = (() => {
               state.isPlaying = true;
               updatePlayStateUI();
               if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+              applyYoutubePreferences();
               startYtProgressLoop();
             } else if (e.data === YT.PlayerState.PAUSED) {
               state.isPlaying = false;
@@ -460,6 +470,7 @@ window.BytePlayer = (() => {
     // 1. YOUTUBE TRACKS (Explicitly from YouTube section/mode)
     if (track.source === 'youtube') {
       state.activeEngine = 'youtube';
+      if (track.mediaType === 'video') setYtVisualMode('video');
       setupMediaSession(track);
       updatePlayerUI(track);
       ByteLyrics.loadForTrack(track, seekToSeconds);
@@ -503,7 +514,9 @@ window.BytePlayer = (() => {
       let played = false;
 
       if (track.streamUrl) {
-        badgeEl.textContent = 'OFFICIAL AUDIO • LOCK-SCREEN';
+        badgeEl.textContent = track.source === 'internet-archive'
+          ? `${track.losslessFormat || 'LOSSLESS'} • FREE ARCHIVE AUDIO`
+          : 'OFFICIAL AUDIO • LOCK-SCREEN';
         try {
           await playFullAudioUrlWithTimeout(track.streamUrl, 7000);
           played = true;
@@ -512,7 +525,7 @@ window.BytePlayer = (() => {
         }
       }
 
-      if (!played) {
+      if (!played && track.source !== 'internet-archive') {
         badgeEl.textContent = 'LOADING FULL AUDIO...';
         const candidateUrls = await resolvePureAudioUrls(track.title, track.artist);
         if (attemptId !== state.playAttemptId) return;
@@ -531,7 +544,9 @@ window.BytePlayer = (() => {
       if (attemptId !== state.playAttemptId) return;
       if (!played) throw new Error('Full audio stream unavailable');
 
-      badgeEl.textContent = 'OFFICIAL AUDIO • LOCK-SCREEN';
+      badgeEl.textContent = track.source === 'internet-archive'
+        ? `${track.losslessFormat || 'LOSSLESS'} • FREE ARCHIVE AUDIO`
+        : 'OFFICIAL AUDIO • LOCK-SCREEN';
       state.isPlaying = true;
       updatePlayStateUI();
       if ('mediaSession' in navigator) {
@@ -540,7 +555,9 @@ window.BytePlayer = (() => {
     } catch (_) {
       if (attemptId !== state.playAttemptId) return;
       badgeEl.textContent = 'AUDIO UNAVAILABLE';
-      toast('Full official audio stream busy—try again or use YouTube tab');
+      toast(track.source === 'internet-archive'
+        ? 'This lossless file could not be played by your browser'
+        : 'Full official audio stream busy—try again or use YouTube tab');
       state.isPlaying = false;
       updatePlayStateUI();
     }
@@ -1199,14 +1216,19 @@ window.BytePlayer = (() => {
 
     const isYt = state.activeEngine === 'youtube';
     toggleWrap.classList.toggle('hidden', !isYt);
+    document.getElementById('youtube-video-controls').classList.toggle('hidden', !isYt);
 
     if (!isYt) {
+      document.getElementById('sheet-art-box').classList.add('aspect-square');
+      document.getElementById('sheet-art-box').classList.remove('aspect-video');
       sheetCover.classList.remove('hidden');
       if (ytHost) ytHost.classList.add('hidden');
       return;
     }
 
     const showVideo = state.ytVisualMode === 'video';
+    document.getElementById('sheet-art-box').classList.toggle('aspect-video', showVideo);
+    document.getElementById('sheet-art-box').classList.toggle('aspect-square', !showVideo);
     btnArt.className = !showVideo
       ? 'px-3.5 py-1 rounded-full bg-white text-black transition'
       : 'px-3.5 py-1 rounded-full text-white/75 transition';
@@ -1228,6 +1250,33 @@ window.BytePlayer = (() => {
     state.ytVisualMode = mode;
     localStorage.setItem('bytemusic_yt_visual', mode);
     syncVisualStage();
+  }
+
+  function applyYoutubePreferences() {
+    if (!state.ytReady || !state.ytPlayer) return;
+    if (state.ytCaptionLanguage === 'off') {
+      state.ytPlayer.unloadModule?.('captions');
+    } else {
+      state.ytPlayer.loadModule?.('captions');
+      if (state.ytCaptionLanguage !== 'auto') {
+        state.ytPlayer.setOption?.('captions', 'track', { languageCode: state.ytCaptionLanguage });
+      }
+    }
+    if (state.ytPlaybackQuality !== 'default') {
+      state.ytPlayer.setPlaybackQuality?.(state.ytPlaybackQuality);
+    }
+  }
+
+  function setYoutubeCaptions(language) {
+    state.ytCaptionLanguage = language;
+    localStorage.setItem('bytemusic_yt_captions', language);
+    applyYoutubePreferences();
+  }
+
+  function setYoutubeQuality(quality) {
+    state.ytPlaybackQuality = quality;
+    localStorage.setItem('bytemusic_yt_quality', quality);
+    applyYoutubePreferences();
   }
 
   function syncStageVisibility() {
@@ -1293,6 +1342,8 @@ window.BytePlayer = (() => {
     clearRecent,
     setSheetMode,
     setYtVisualMode,
+    setYoutubeCaptions,
+    setYoutubeQuality,
     setVolume,
     toggleFloatingPiP
   };

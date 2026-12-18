@@ -6,7 +6,7 @@
     fetchArtistProfile,
     fetchAlbumTracks,
     searchDualCatalog,
-    searchTracks
+    fetchYoutubeVideoDetails
   } = window.ByteAPI;
 
   const ByteLyrics = window.ByteLyrics;
@@ -17,7 +17,7 @@
     activeTab: 'home',
     previousView: 'home',
     searchFilter: 'all',
-    searchResultsData: { official: [], youtube: [] },
+    searchResultsData: { official: [], youtube: [], lossless: [], videos: [] },
     curatedCards: JSON.parse(localStorage.getItem('bytemusic_curated_charts_v1') || '[]'),
     currentArtistData: null,
     currentAlbumTracks: [],
@@ -51,6 +51,46 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  async function showYoutubeDetails() {
+    const track = BytePlayer.getCurrentTrack();
+    if (!track || track.source !== 'youtube') {
+      showToast('Play a YouTube video first');
+      return;
+    }
+
+    const modal = document.getElementById('youtube-details-modal');
+    const content = document.getElementById('youtube-details-content');
+    modal.classList.remove('hidden');
+    content.innerHTML = '<p>Loading YouTube details and comments…</p>';
+    try {
+      const details = await fetchYoutubeVideoDetails(track.id, pState.ytApiKey);
+      const snippet = details.snippet;
+      const published = snippet.publishedAt ? new Date(snippet.publishedAt).toLocaleDateString() : 'Unknown';
+      const commentsHtml = details.comments.length
+        ? details.comments.map((comment) => `
+          <article class="rounded-xl bg-black/30 p-3 space-y-1">
+            <div class="flex justify-between gap-2"><strong class="truncate">${escapeHtml(comment.author)}</strong><span class="text-zinc-500">${comment.likeCount.toLocaleString()} likes</span></div>
+            <p class="whitespace-pre-wrap break-words">${escapeHtml(comment.text)}</p>
+            <time class="text-[10px] text-zinc-500">${comment.publishedAt ? new Date(comment.publishedAt).toLocaleDateString() : ''}</time>
+          </article>
+        `).join('')
+        : `<p class="text-zinc-500">${details.commentsUnavailable ? 'Comments are disabled, unavailable, or the API quota is exhausted.' : 'No public comments found.'}</p>`;
+      content.innerHTML = `
+        <div class="space-y-1">
+          <h4 class="text-sm font-bold text-white">${escapeHtml(snippet.title || track.title)}</h4>
+          <p>${escapeHtml(snippet.channelTitle || track.artist)} · ${published}</p>
+          <p>${Number(details.statistics.viewCount || 0).toLocaleString()} views · ${Number(details.statistics.likeCount || 0).toLocaleString()} likes</p>
+          <p class="max-h-28 overflow-y-auto whitespace-pre-wrap text-zinc-400">${escapeHtml(snippet.description || 'No description')}</p>
+          <a class="inline-block text-[#fa243c] underline" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/watch?v=${encodeURIComponent(track.id)}">Open on YouTube</a>
+        </div>
+        <h4 class="pt-2 border-t border-white/10 font-bold text-white">Top comments</h4>
+        ${commentsHtml}
+      `;
+    } catch (error) {
+      content.innerHTML = `<p class="text-rose-300">${escapeHtml(error.message || 'Unable to load YouTube details.')}</p><p class="text-zinc-500">A valid YouTube Data API v3 key is required. Add one in Settings; comments may also be disabled by the video owner.</p>`;
+    }
   }
 
   // ==========================================
@@ -370,15 +410,16 @@
         <div data-idx="${idx}" class="track-row flex items-center gap-3 py-2.5 active:bg-white/5 transition cursor-pointer">
           <div class="relative w-12 h-12 rounded-[8px] overflow-hidden bg-zinc-900 flex-shrink-0">
             <img src="${t.cover || FALLBACK_COVER}" alt="" class="w-full h-full object-cover" loading="lazy" />
-            ${t.source === 'youtube' ? '<span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-red-600/95 text-[8px] font-extrabold text-white tracking-tight">YT</span>' : ''}
+            ${t.source === 'youtube' ? `<span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-red-600/95 text-[8px] font-extrabold text-white tracking-tight">${t.mediaType === 'video' ? 'VIDEO' : 'YT'}</span>` : ''}
           </div>
           <div class="min-w-0 flex-1">
             <p class="text-[15px] font-medium ${idx === activeIdx ? 'text-[#fa243c]' : 'text-white'} truncate">${escapeHtml(t.title)}</p>
             <button data-artist-name="${escapeHtml(t.artist)}" class="artist-link text-[13px] text-zinc-400 hover:text-white hover:underline truncate block max-w-full text-left">
               ${escapeHtml(t.artist)}
             </button>
+            ${t.source === 'internet-archive' ? `<a href="${escapeHtml(t.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-emerald-300 hover:underline">Internet Archive</a><span class="text-zinc-600"> · </span><a href="${escapeHtml(t.licenseUrl || t.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-emerald-300 hover:underline">License</a>` : ''}
           </div>
-          <span class="text-[9px] font-bold tracking-wider text-[#fa243c]">${isQueueList && t.isAutoplay ? 'RADIO' : ''}</span>
+          <span class="text-[9px] font-bold tracking-wider text-[#fa243c]">${isQueueList && t.isAutoplay ? 'RADIO' : t.source === 'internet-archive' ? escapeHtml(t.losslessFormat || 'LOSSLESS') : ''}</span>
           <span class="text-xs text-zinc-500 tabular-nums">${t.duration ? BytePlayer.formatTime(t.duration) : ''}</span>
           ${
             isQueueList
@@ -400,7 +441,7 @@
 
     container.querySelectorAll('.track-row').forEach((row) => {
       row.addEventListener('click', (e) => {
-        if (e.target.closest('button')) return;
+        if (e.target.closest('button, a')) return;
         BytePlayer.playTrackFromList(tracks, parseInt(row.dataset.idx, 10));
       });
     });
@@ -535,18 +576,91 @@
     });
   }
 
+  function renderSearchSuggestions(query = '') {
+    const input = document.getElementById('search-input');
+    const dropdown = document.getElementById('home-search-suggestions');
+    const cleanQuery = query.trim().toLowerCase();
+    const tracks = [
+      ...pState.recent,
+      ...pState.liked,
+      ...uiState.curatedCards.flatMap((card) => card.tracks || [])
+    ];
+    const seen = new Set();
+    const matches = tracks.filter((track) => {
+      const key = `${track.source}:${track.id}`;
+      if (!track.title || seen.has(key)) return false;
+      seen.add(key);
+      return !cleanQuery || `${track.title} ${track.artist}`.toLowerCase().includes(cleanQuery);
+    }).slice(0, 6);
+    const trending = cleanQuery ? [] : uiState.curatedCards.slice(0, 4).map((card) => ({
+      title: card.title,
+      artist: card.subtitle,
+      query: card.title
+    }));
+
+    if (!cleanQuery && !matches.length && !trending.length) {
+      dropdown.classList.add('hidden');
+      input.setAttribute('aria-expanded', 'false');
+      return;
+    }
+
+    let html = `<p class="px-3 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">${cleanQuery ? 'Suggestions' : 'Try these'}</p>`;
+    if (cleanQuery) {
+      html += `<button type="button" data-search-query="${escapeHtml(query.trim())}" class="w-full px-3 py-2 text-left text-sm text-white hover:bg-white/5">Search all catalogs for “${escapeHtml(query.trim())}”</button>`;
+    }
+    const suggestions = cleanQuery
+      ? matches.map((track) => ({ ...track, query: `${track.title} ${track.artist}` }))
+      : [...matches, ...trending];
+    suggestions.forEach((suggestion, idx) => {
+      html += `<button type="button" data-suggestion="${idx}" class="w-full px-3 py-2 flex items-center gap-3 text-left hover:bg-white/5">
+        <span class="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-[10px] font-bold text-zinc-300">${suggestion.source === 'youtube' ? 'YT' : '♪'}</span>
+        <span class="min-w-0 flex-1"><span class="block truncate text-sm text-white">${escapeHtml(suggestion.title)}</span><span class="block truncate text-[11px] text-zinc-400">${escapeHtml(suggestion.artist || '')}</span></span>
+        <span class="text-[10px] text-zinc-500">${suggestion.source ? 'Play' : 'Search'}</span>
+      </button>`;
+    });
+    dropdown.innerHTML = html;
+    dropdown.classList.remove('hidden');
+    input.setAttribute('aria-expanded', 'true');
+
+    dropdown.querySelector('[data-search-query]')?.addEventListener('click', (event) => {
+      const value = event.currentTarget.dataset.searchQuery;
+      input.value = value;
+      dropdown.classList.add('hidden');
+      input.setAttribute('aria-expanded', 'false');
+      handleSearch(value);
+    });
+    dropdown.querySelectorAll('[data-suggestion]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const selected = suggestions[Number(button.dataset.suggestion)];
+        dropdown.classList.add('hidden');
+        input.setAttribute('aria-expanded', 'false');
+        input.blur();
+        if (selected.source) {
+          BytePlayer.playTrackFromList([selected], 0);
+        } else {
+          input.value = selected.query;
+          handleSearch(selected.query);
+        }
+      });
+    });
+  }
+
   function renderDualSearchResults() {
     const resultsEl = document.getElementById('search-results');
     const statusEl = document.getElementById('search-status');
-    const { official, youtube } = uiState.searchResultsData;
+    const { official, youtube, lossless = [], videos = [] } = uiState.searchResultsData;
 
     const showOfficial = uiState.searchFilter === 'all' || uiState.searchFilter === 'official';
     const showYoutube = uiState.searchFilter === 'all' || uiState.searchFilter === 'youtube';
+    const showLossless = uiState.searchFilter === 'all' || uiState.searchFilter === 'lossless';
+    const showVideos = uiState.searchFilter === 'all' || uiState.searchFilter === 'videos';
 
     const visibleOfficial = showOfficial ? official : [];
     const visibleYoutube = showYoutube ? youtube : [];
+    const visibleLossless = showLossless ? lossless : [];
+    const visibleVideos = showVideos ? videos : [];
 
-    if (!visibleOfficial.length && !visibleYoutube.length) {
+    if (!visibleOfficial.length && !visibleYoutube.length && !visibleLossless.length && !visibleVideos.length) {
       statusEl.textContent = 'No results found for this filter. Try switching to "All" or another query.';
       statusEl.classList.remove('hidden');
       resultsEl.innerHTML = '';
@@ -568,6 +682,19 @@
       `;
     }
 
+    if (visibleLossless.length) {
+      html += `
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-base font-bold tracking-tight text-white">Free Lossless Audio</h2>
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-300">FLAC / ALAC / WAV • CC / PUBLIC DOMAIN</span>
+          </div>
+          <p class="text-[11px] text-zinc-500">Internet Archive results with a stated free license and a lossless file.</p>
+          <div id="search-sec-lossless" class="divide-y divide-white/10"></div>
+        </div>
+      `;
+    }
+
     if (visibleYoutube.length) {
       html += `
         <div class="space-y-1">
@@ -580,13 +707,29 @@
       `;
     }
 
+    if (visibleVideos.length) {
+      html += `
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-base font-bold tracking-tight text-white">YouTube Video</h2>
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-red-300">EMBEDDED PLAYER</span>
+          </div>
+          <div id="search-sec-videos" class="divide-y divide-white/10"></div>
+        </div>
+      `;
+    }
+
     resultsEl.innerHTML = html;
 
     if (visibleOfficial.length) renderTrackRows(document.getElementById('search-sec-official'), visibleOfficial);
     if (visibleYoutube.length) renderTrackRows(document.getElementById('search-sec-youtube'), visibleYoutube);
+    if (visibleLossless.length) renderTrackRows(document.getElementById('search-sec-lossless'), visibleLossless);
+    if (visibleVideos.length) renderTrackRows(document.getElementById('search-sec-videos'), visibleVideos);
   }
 
+  let searchRequestId = 0;
   async function handleSearch(query) {
+    const requestId = ++searchRequestId;
     const statusEl = document.getElementById('search-status');
     const resultsEl = document.getElementById('search-results');
     const defaultContent = document.getElementById('home-default-content');
@@ -595,8 +738,10 @@
     const cancelBtn = document.getElementById('btn-search-cancel');
 
     if (!query.trim()) {
-      uiState.searchResultsData = { official: [], youtube: [] };
+      uiState.searchResultsData = { official: [], youtube: [], lossless: [], videos: [] };
       resultsEl.innerHTML = '';
+      document.getElementById('home-search-suggestions').classList.add('hidden');
+      document.getElementById('search-input').setAttribute('aria-expanded', 'false');
       statusEl.classList.add('hidden');
       pillsEl.classList.add('hidden');
       searchPanel.classList.add('hidden');
@@ -611,17 +756,15 @@
     pillsEl.classList.remove('hidden');
     updateFilterPillsUI();
 
-    statusEl.textContent = `Searching Official & YouTube Audio for "${query}"...`;
+    statusEl.textContent = `Searching free lossless audio, official music, YouTube audio and video for "${query}"...`;
     statusEl.classList.remove('hidden');
 
     BytePlayer.ensureYtPlayer();
 
-    if (pState.enginePref === 'youtube') {
-      const ytOnly = await searchTracks(query, 'youtube', pState.ytApiKey);
-      uiState.searchResultsData = { official: [], youtube: ytOnly };
-    } else {
-      uiState.searchResultsData = await searchDualCatalog(query, pState.ytApiKey);
-    }
+    const results = await searchDualCatalog(query, pState.ytApiKey);
+    if (requestId !== searchRequestId) return;
+    if (pState.enginePref === 'youtube') results.official = [];
+    uiState.searchResultsData = results;
 
     renderDualSearchResults();
   }
@@ -673,13 +816,28 @@
   });
 
   let searchTimer;
-  document.getElementById('search-input').addEventListener('input', (e) => {
+  const searchInput = document.getElementById('search-input');
+  searchInput.addEventListener('input', (e) => {
     clearTimeout(searchTimer);
+    renderSearchSuggestions(e.target.value);
     searchTimer = setTimeout(() => handleSearch(e.target.value), 420);
+  });
+  searchInput.addEventListener('focus', () => renderSearchSuggestions(searchInput.value));
+  searchInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      document.getElementById('home-search-suggestions').classList.add('hidden');
+      searchInput.setAttribute('aria-expanded', 'false');
+    }
+  });
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('#search-input') || event.target.closest('#home-search-suggestions')) return;
+    document.getElementById('home-search-suggestions').classList.add('hidden');
+    searchInput.setAttribute('aria-expanded', 'false');
   });
   document.getElementById('btn-search-cancel').addEventListener('click', () => {
     const inp = document.getElementById('search-input');
     inp.value = '';
+    document.getElementById('home-search-suggestions').classList.add('hidden');
     handleSearch('');
   });
 
@@ -836,6 +994,23 @@
   document.getElementById('btn-pip').addEventListener('click', BytePlayer.toggleFloatingPiP);
   document.getElementById('btn-visual-art').addEventListener('click', () => BytePlayer.setYtVisualMode('art'));
   document.getElementById('btn-visual-video').addEventListener('click', () => BytePlayer.setYtVisualMode('video'));
+  document.getElementById('youtube-captions').value = pState.ytCaptionLanguage;
+  document.getElementById('youtube-captions').addEventListener('change', (event) => {
+    BytePlayer.setYoutubeCaptions(event.target.value);
+  });
+  document.getElementById('youtube-quality').value = pState.ytPlaybackQuality;
+  document.getElementById('youtube-quality').addEventListener('change', (event) => {
+    BytePlayer.setYoutubeQuality(event.target.value);
+    showToast('YouTube may choose a different quality based on availability');
+  });
+  document.getElementById('btn-youtube-pip').addEventListener('click', () => {
+    BytePlayer.setYtVisualMode('video');
+    showToast('Use the YouTube player’s PiP control; support depends on your browser/device');
+  });
+  document.getElementById('btn-youtube-details').addEventListener('click', showYoutubeDetails);
+  document.getElementById('btn-close-youtube-details').addEventListener('click', () => {
+    document.getElementById('youtube-details-modal').classList.add('hidden');
+  });
 
   document.getElementById('seek-slider').addEventListener('input', (e) => {
     BytePlayer.seekToPercent(parseFloat(e.target.value));
@@ -934,7 +1109,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=23').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=24').catch(() => {});
   }
 
   renderHomeRecent();

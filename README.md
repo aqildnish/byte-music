@@ -9,3 +9,9 @@ bytemusic/
 ├── app.js          # Audio/YT playback engine, lock-screen controls & gestures
 ├── manifest.json   # (Keep as-is)
 └── sw.js           # Updated to cache the split CSS & JS files
+
+Search includes official audio, YouTube audio/video, and free Internet Archive
+recordings only when a Creative Commons/public-domain license and a lossless
+file are both present. YouTube video playback uses the official embedded player;
+captions, quality selection, PiP, and comments depend on YouTube/browser support,
+and comments/video metadata require a YouTube Data API v3 key in Settings.

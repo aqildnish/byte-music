@@ -27,6 +27,9 @@ window.ByteAPI = (() => {
   ];
 
   const YT_CACHE_KEY = 'bytemusic_yt_search_cache_v1';
+  const ARCHIVE_LICENSE_RE = /(creativecommons\.org\/licenses|creativecommons\.org\/publicdomain|public[\s-]?domain|cc0)/i;
+  const LOSSLESS_FORMAT_RE = /\.(flac|alac|wav|aiff?)$/i;
+  const LOSSLESS_DESCRIPTION_RE = /^(flac|alac|wav|aiff?|apple lossless audio codec)$/i;
 
   const CURATED_CHARTS = [
     {
@@ -590,15 +593,157 @@ window.ByteAPI = (() => {
     return tracks;
   }
 
+  async function searchFreeLosslessTracks(query) {
+    const cleanQuery = (query || '').trim();
+    if (!cleanQuery) return [];
+
+    try {
+      const params = new URLSearchParams({
+        q: `"${cleanQuery.replace(/(["\\])/g, '\\$1')}" AND mediatype:audio`,
+        fl: 'identifier,title,creator,description',
+        rows: '12',
+        page: '1',
+        output: 'json'
+      });
+      const searchRes = await fetchWithTimeout(
+        `https://archive.org/advancedsearch.php?${params.toString()}`,
+        {},
+        9000
+      );
+      if (!searchRes.ok) return [];
+      const searchData = await searchRes.json();
+      const docs = (searchData.response?.docs || []).filter((doc) => doc.identifier);
+
+      const settled = await Promise.allSettled(docs.slice(0, 8).map(async (doc) => {
+        const metadataRes = await fetchWithTimeout(
+          `https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`,
+          {},
+          8000
+        );
+        if (!metadataRes.ok) return [];
+        const metadata = await metadataRes.json();
+        const license = [
+          metadata.metadata?.licenseurl,
+          metadata.metadata?.rights,
+          metadata.metadata?.license
+        ].filter(Boolean).join(' ');
+        if (!ARCHIVE_LICENSE_RE.test(license)) return [];
+
+        const files = (metadata.files || []).filter((file) => {
+          const name = file.name || '';
+          const format = file.format || '';
+          return Boolean(name) && (LOSSLESS_FORMAT_RE.test(name) || LOSSLESS_DESCRIPTION_RE.test(format));
+        });
+        return files.slice(0, 3).map((file) => {
+          const filename = String(file.name || '').split('/').map(encodeURIComponent).join('/');
+          const trackTitle = String(file.name || '').split('/').pop().replace(/\.(flac|alac|wav|aiff?)$/i, '');
+          const extension = String(file.name || '').match(/\.(flac|alac|wav|aiff?)$/i)?.[1];
+          const rawFormat = LOSSLESS_DESCRIPTION_RE.test(file.format || '') ? file.format : extension || '';
+          const format = /apple lossless|alac/i.test(rawFormat) ? 'ALAC'
+            : /flac/i.test(rawFormat) ? 'FLAC'
+              : /wav/i.test(rawFormat) ? 'WAV'
+                : /aiff?/i.test(rawFormat) ? 'AIFF' : 'Lossless';
+          const archiveUrl = `https://archive.org/details/${encodeURIComponent(doc.identifier)}`;
+          const licenseUrl = /^https?:\/\//i.test(metadata.metadata?.licenseurl || '')
+            ? metadata.metadata.licenseurl
+            : archiveUrl;
+          return {
+            id: `archive-${doc.identifier}-${file.name}`,
+            source: 'internet-archive',
+            title: doc.title || trackTitle || 'Public-domain recording',
+            artist: Array.isArray(doc.creator) ? doc.creator.join(', ') : (doc.creator || 'Internet Archive'),
+            cover: `https://archive.org/services/img/${encodeURIComponent(doc.identifier)}`,
+            duration: 0,
+            streamUrl: `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${filename}`,
+            losslessFormat: format,
+            license,
+            licenseUrl,
+            archiveUrl
+          };
+        });
+      }));
+
+      return settled
+        .filter((result) => result.status === 'fulfilled')
+        .flatMap((result) => result.value)
+        .slice(0, 18);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function searchYoutubeVideos(query, customApiKey = '') {
+    const videos = await searchYoutubeTracks(`${query.trim()} music video`, customApiKey);
+    return videos.map((track) => ({ ...track, mediaType: 'video' }));
+  }
+
+  async function fetchYoutubeVideoDetails(videoId, customApiKey) {
+    if (!videoId || !customApiKey) {
+      throw new Error('Add a YouTube Data API key in Settings to load video details and comments.');
+    }
+    const key = encodeURIComponent(customApiKey);
+    const [videoRes, commentsRes] = await Promise.all([
+      fetchWithTimeout(
+        `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&id=${encodeURIComponent(videoId)}&key=${key}`,
+        {},
+        8000
+      ),
+      fetchWithTimeout(
+        `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&videoId=${encodeURIComponent(videoId)}&order=relevance&maxResults=8&textFormat=plainText&key=${key}`,
+        {},
+        8000
+      ).catch(() => null)
+    ]);
+
+    if (!videoRes.ok) throw new Error('YouTube video details are unavailable. Check the API key and quota.');
+    const videoData = await videoRes.json();
+    const video = videoData.items?.[0];
+    if (!video) throw new Error('YouTube returned no details for this video.');
+
+    let comments = [];
+    let commentsUnavailable = false;
+    if (commentsRes?.ok) {
+      try {
+        const commentData = await commentsRes.json();
+        commentsUnavailable = Boolean(commentData.error);
+        comments = (commentData.items || []).map((item) => {
+          const comment = item.snippet?.topLevelComment?.snippet || {};
+          return {
+            author: comment.authorDisplayName || 'YouTube user',
+            text: comment.textDisplay || '',
+            likeCount: Number(comment.likeCount || 0),
+            publishedAt: comment.publishedAt || ''
+          };
+        });
+      } catch (_) {
+        commentsUnavailable = true;
+      }
+    } else {
+      commentsUnavailable = true;
+    }
+
+    return {
+      snippet: video.snippet || {},
+      statistics: video.statistics || {},
+      contentDetails: video.contentDetails || {},
+      comments,
+      commentsUnavailable
+    };
+  }
+
   async function searchDualCatalog(query, customApiKey = '') {
-    const [officialRes, youtubeRes] = await Promise.allSettled([
+    const [officialRes, youtubeRes, losslessRes, videoRes] = await Promise.allSettled([
       searchOfficialTracks(query),
-      searchYoutubeTracks(query, customApiKey)
+      searchYoutubeTracks(query, customApiKey),
+      searchFreeLosslessTracks(query),
+      searchYoutubeVideos(query, customApiKey)
     ]);
 
     return {
       official: officialRes.status === 'fulfilled' ? officialRes.value : [],
-      youtube: youtubeRes.status === 'fulfilled' ? youtubeRes.value : []
+      youtube: youtubeRes.status === 'fulfilled' ? youtubeRes.value : [],
+      lossless: losslessRes.status === 'fulfilled' ? losslessRes.value : [],
+      videos: videoRes.status === 'fulfilled' ? videoRes.value : []
     };
   }
 
@@ -699,6 +844,9 @@ window.ByteAPI = (() => {
     searchYoutubeTracks,
     searchDualCatalog,
     searchTracks,
+    searchFreeLosslessTracks,
+    searchYoutubeVideos,
+    fetchYoutubeVideoDetails,
     fetchLyrics,
     searchLyricsCandidates,
     parseLRC
