@@ -53,6 +53,16 @@
       .replace(/"/g, '&quot;');
   }
 
+  function bindImageFallback(img) {
+    if (img.dataset.fallbackBound) return;
+    img.dataset.fallbackBound = 'true';
+    img.addEventListener('error', () => {
+      if (img.dataset.fallbackApplied) return;
+      img.dataset.fallbackApplied = 'true';
+      img.src = FALLBACK_COVER;
+    });
+  }
+
   async function showYoutubeDetails() {
     const track = BytePlayer.getCurrentTrack();
     if (!track || track.source !== 'youtube') {
@@ -240,7 +250,9 @@
   // ==========================================
   // 3. CLICKABLE ARTIST PROFILE & ALBUM VIEWS
   // ==========================================
+  let artistRequestId = 0;
   async function openArtistPage(artistName) {
+    const requestId = ++artistRequestId;
     if (!artistName || artistName === '—' || artistName === 'YouTube') return;
 
     document.getElementById('player-sheet').classList.remove('open');
@@ -258,15 +270,19 @@
     const cleanName = artistName.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].replace(/- Topic/i, '').trim();
     document.getElementById('artist-page-name').textContent = cleanName;
     document.getElementById('artist-genre-tag').textContent = 'Artist';
+    document.getElementById('artist-hero-img').dataset.fallbackApplied = '';
     document.getElementById('artist-hero-img').src = FALLBACK_COVER;
+    bindImageFallback(document.getElementById('artist-hero-img'));
     document.getElementById('artist-loading').classList.remove('hidden');
     document.getElementById('artist-content').classList.add('hidden');
 
     const profile = await fetchArtistProfile(cleanName);
+    if (requestId !== artistRequestId) return;
     uiState.currentArtistData = profile;
 
     document.getElementById('artist-page-name').textContent = profile.name;
     document.getElementById('artist-genre-tag').textContent = profile.genre;
+    document.getElementById('artist-hero-img').dataset.fallbackApplied = '';
     document.getElementById('artist-hero-img').src = profile.heroCover;
     document.getElementById('artist-loading').classList.add('hidden');
     document.getElementById('artist-content').classList.remove('hidden');
@@ -297,6 +313,7 @@
         .join('');
 
       albumsEl.querySelectorAll('.artist-album-card').forEach((card) => {
+        bindImageFallback(card.querySelector('img'));
         card.addEventListener('click', () => {
           const album = profile.albums[parseInt(card.dataset.albumIdx, 10)];
           if (album) openAlbumDetail(album);
@@ -305,13 +322,18 @@
     }
   }
 
+  let albumRequestId = 0;
   async function openAlbumDetail(album) {
+    const requestId = ++albumRequestId;
     hideAllViews();
     document.getElementById('view-album').classList.remove('hidden');
     document.getElementById('app-scroll').scrollTop = 0;
 
     document.getElementById('album-type-badge').textContent = album.type || 'Release';
-    document.getElementById('album-detail-cover').src = album.cover || FALLBACK_COVER;
+    const cover = document.getElementById('album-detail-cover');
+    cover.dataset.fallbackApplied = '';
+    cover.src = album.cover || FALLBACK_COVER;
+    bindImageFallback(cover);
     document.getElementById('album-detail-title').textContent = album.title;
     document.getElementById('album-detail-artist').textContent = album.artist;
     document.getElementById('album-detail-meta').textContent = `${album.releaseYear || ''} • ${album.trackCount || ''} Track${(album.trackCount || 1) > 1 ? 's' : ''}`;
@@ -320,7 +342,11 @@
     listEl.innerHTML = '<p class="text-xs text-zinc-400 text-center py-8">Loading tracklist...</p>';
 
     const tracks = await fetchAlbumTracks(album.collectionId);
+    if (requestId !== albumRequestId) return;
     uiState.currentAlbumTracks = tracks;
+    tracks.forEach((track) => {
+      if (!track.cover || track.cover === FALLBACK_COVER) track.cover = album.cover || FALLBACK_COVER;
+    });
     renderTrackRows(listEl, tracks);
   }
 
@@ -443,6 +469,7 @@
       .join('');
 
     container.querySelectorAll('.track-row').forEach((row) => {
+      bindImageFallback(row.querySelector('img'));
       row.addEventListener('click', (e) => {
         if (e.target.closest('button, a')) return;
         BytePlayer.playTrackFromList(tracks, parseInt(row.dataset.idx, 10));
@@ -774,7 +801,7 @@
 
     BytePlayer.ensureYtPlayer();
 
-    const results = await searchDualCatalog(query, pState.ytApiKey);
+    const results = await searchDualCatalog(query, pState.ytApiKey, pState.audioQualityPreference);
     if (requestId !== searchRequestId) return;
     if (pState.enginePref === 'youtube') {
       results.pencari = [];
@@ -1109,15 +1136,25 @@
   document.getElementById('btn-settings').addEventListener('click', () => {
     document.getElementById('engine-pref-select').value = pState.enginePref;
     document.getElementById('yt-api-key-input').value = pState.ytApiKey;
+    document.getElementById('audio-quality-select').value = pState.audioQualityPreference;
     settingsModal.classList.remove('hidden');
   });
 
   document.getElementById('btn-close-settings').addEventListener('click', () => {
+    const previousEngine = pState.enginePref;
+    const previousKey = pState.ytApiKey;
+    const previousQuality = pState.audioQualityPreference;
     pState.enginePref = document.getElementById('engine-pref-select').value;
     pState.ytApiKey = document.getElementById('yt-api-key-input').value.trim();
+    BytePlayer.setAudioQualityPreference(document.getElementById('audio-quality-select').value);
     localStorage.setItem('bytemusic_engine', pState.enginePref);
     localStorage.setItem('bytemusic_yt_api_key', pState.ytApiKey);
     settingsModal.classList.add('hidden');
+    if (document.getElementById('search-input').value.trim() &&
+        (previousEngine !== pState.enginePref || previousKey !== pState.ytApiKey ||
+          previousQuality !== pState.audioQualityPreference)) {
+      handleSearch(document.getElementById('search-input').value);
+    }
     showToast('Settings saved');
   });
 
@@ -1135,7 +1172,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=32').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=33').catch(() => {});
   }
 
   renderHomeRecent();

@@ -12,6 +12,7 @@ window.BytePlayer = (() => {
 
   const state = {
     enginePref: localStorage.getItem('bytemusic_engine') || 'pencari',
+    audioQualityPreference: localStorage.getItem('bytemusic_audio_quality') || 'standard',
     ytApiKey: localStorage.getItem('bytemusic_yt_api_key') || '',
     activeEngine: 'audio',
     ytVisualMode: localStorage.getItem('bytemusic_yt_visual') || 'art',
@@ -1186,6 +1187,11 @@ window.BytePlayer = (() => {
     applyYoutubePreferences();
   }
 
+  function setAudioQualityPreference(quality) {
+    state.audioQualityPreference = quality === 'lossless' ? 'lossless' : 'standard';
+    localStorage.setItem('bytemusic_audio_quality', state.audioQualityPreference);
+  }
+
   function syncStageVisibility() {
     const stageArt = document.getElementById('stage-art');
     const isArt = state.sheetMode === 'art';
@@ -1251,6 +1257,7 @@ window.BytePlayer = (() => {
     setYtVisualMode,
     setYoutubeCaptions,
     setYoutubeQuality,
+    setAudioQualityPreference,
     setVolume,
     toggleFloatingPiP
   };

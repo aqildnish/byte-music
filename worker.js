@@ -121,6 +121,7 @@ async function handleYtSearch(request, env, ctx) {
 
   const cacheUrl = new URL(request.url);
   cacheUrl.searchParams.delete('key');
+  cacheUrl.searchParams.set('v', '2');
   const cacheKey = new Request(cacheUrl.toString(), { method: 'GET' });
   const cache = caches.default;
   const cached = await cache.match(cacheKey);
@@ -134,7 +135,7 @@ async function handleYtSearch(request, env, ctx) {
         part: 'snippet',
         type: 'video',
         videoEmbeddable: 'true',
-        maxResults: '12',
+        maxResults: '30',
         q: query,
         key: customKey
       });
@@ -171,7 +172,7 @@ async function handleYtSearch(request, env, ctx) {
       if (response.ok) {
         const html = await response.text();
         const match = html.match(/var ytInitialData\s*=\s*(\{.+?\});\s*<\/script>/s);
-        if (match?.[1]) items = extractVideosFromInitialData(JSON.parse(match[1])).slice(0, 12);
+        if (match?.[1]) items = extractVideosFromInitialData(JSON.parse(match[1])).slice(0, 30);
       }
     } catch (_) {}
   }

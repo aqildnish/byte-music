@@ -3,6 +3,7 @@ window.ByteLyrics = (() => {
 
   let lines = [];
   let activeIdx = -1;
+  let lyricsRequestId = 0;
   let offsets = JSON.parse(localStorage.getItem('bytemusic_lyric_offsets') || '{}');
 
   function escapeHtml(str) {
@@ -73,6 +74,7 @@ window.ByteLyrics = (() => {
   }
 
   async function loadForTrack(track, onSeekSec) {
+    const requestId = ++lyricsRequestId;
     const container = document.getElementById('lyrics-scroll-area');
     lines = [];
     activeIdx = -1;
@@ -82,12 +84,14 @@ window.ByteLyrics = (() => {
 
     try {
       const res = await fetchLyrics(track.title, track.artist, track.duration);
+      if (requestId !== lyricsRequestId) return;
       if (res.type === 'synced') {
         renderSyncedLines(res.lines, onSeekSec);
       } else {
         container.innerHTML = `<div class="space-y-5 text-white/85 text-2xl font-bold leading-snug whitespace-pre-line pb-24">${escapeHtml(res.text)}</div>`;
       }
     } catch (_) {
+      if (requestId !== lyricsRequestId) return;
       container.innerHTML =
         '<p class="text-white/45 text-lg font-bold text-center mt-24">No lyrics found. Tap "Fix Sync / Match" above to search manually.</p>';
     }

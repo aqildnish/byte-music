@@ -21,7 +21,7 @@ window.ByteAPI = (() => {
     'https://pipedapi.adminforge.de'
   ];
 
-  const YT_CACHE_KEY = 'bytemusic_yt_search_cache_v1';
+  const YT_CACHE_KEY = 'bytemusic_yt_search_cache_v2';
   const ARCHIVE_LICENSE_RE = /(creativecommons\.org\/licenses|creativecommons\.org\/publicdomain|creative\s+commons|public[\s-]?domain|cc0|cc[-_ ]by)/i;
   const AUDIO_FORMAT_RE = /\.(flac|alac|wav|aiff?|mp3|m4a|ogg|opus)$/i;
   const LOSSLESS_FORMAT_RE = /\.(flac|alac|wav|aiff?)$/i;
@@ -112,7 +112,12 @@ window.ByteAPI = (() => {
       const res = await fetchWithTimeout(`https://itunes.apple.com/search?term=${q}&country=MY&entity=song&limit=3`, {}, 5500);
       if (!res.ok) return fallbackUrl;
       const data = await res.json();
-      const hit = data.results?.[0];
+      const matches = rankSearchResults(`${cleanTitle} ${artist}`, (data.results || []).map((item) => ({
+        ...item,
+        title: item.trackName,
+        artist: item.artistName
+      })));
+      const hit = matches[0];
       if (hit?.artworkUrl100) {
         return upgradeItunesArt(hit.artworkUrl100);
       }
@@ -206,7 +211,7 @@ window.ByteAPI = (() => {
     if (songsRes.status === 'fulfilled' && songsRes.value.ok) {
       const sData = await songsRes.value.json();
       topSongs = (sData.results || [])
-        .filter((s) => s.trackName)
+        .filter((s) => s.trackName && (!artistInfo.artistId || s.artistId === artistInfo.artistId))
         .slice(0, 10)
         .map((s) => ({
           id: `itunes-song-${s.trackId}`,
@@ -224,7 +229,7 @@ window.ByteAPI = (() => {
     if (albumsRes.status === 'fulfilled' && albumsRes.value.ok) {
       const alData = await albumsRes.value.json();
       albums = (alData.results || [])
-        .filter((al) => al.collectionName)
+        .filter((al) => al.collectionName && (!artistInfo.artistId || al.artistId === artistInfo.artistId))
         .map((al) => ({
           collectionId: al.collectionId,
           title: al.collectionName,
@@ -276,10 +281,51 @@ window.ByteAPI = (() => {
   function normalizeText(str) {
     return (str || '')
       .toLowerCase()
+      .normalize('NFKD')
       .replace(/\(.*?\)|\[.*?\]/g, ' ')
-      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
       .replace(/\s+/g, ' ')
       .trim();
+  }
+
+  function scoreSearchMatch(track, rawQuery) {
+    const query = normalizeText(rawQuery);
+    const title = normalizeText(track.title);
+    const artist = normalizeText(track.artist);
+    if (!query || !title) return 0;
+    if (title === query) return 1000;
+    if (title.startsWith(query)) return 850;
+    if (title.includes(query)) return 700;
+    if (artist === query) return 650;
+    if (artist.includes(query)) return 500;
+
+    const tokens = query.split(' ').filter((token) => token.length > 1);
+    if (!tokens.length) return 0;
+    let matched = 0;
+    let score = 0;
+    for (const token of tokens) {
+      if (title.split(' ').some((word) => word.startsWith(token))) {
+        matched++;
+        score += 3;
+      } else if (title.includes(token)) {
+        matched++;
+        score += 2;
+      } else if (artist.includes(token)) {
+        matched++;
+        score += 1;
+      }
+    }
+    const coverage = matched / tokens.length;
+    if (coverage < (tokens.length > 1 ? 0.67 : 1)) return 0;
+    return Math.round((score / (tokens.length * 3)) * 450);
+  }
+
+  function rankSearchResults(query, tracks) {
+    return tracks
+      .map((track, index) => ({ track, index, score: scoreSearchMatch(track, query) }))
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => b.score - a.score || a.index - b.index)
+      .map((entry) => entry.track);
   }
 
   function scoreTrackMatch(track, rawQuery) {
@@ -380,7 +426,7 @@ window.ByteAPI = (() => {
     if (!tracks.length && customApiKey) {
       try {
         const res = await fetchWithTimeout(
-          `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=12&q=${encodeURIComponent(query)}&key=${encodeURIComponent(customApiKey)}`,
+          `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=30&q=${encodeURIComponent(query)}&key=${encodeURIComponent(customApiKey)}`,
           {},
           7000
         );
@@ -412,7 +458,7 @@ window.ByteAPI = (() => {
           const data = await res.json();
           return (data.items || [])
             .filter((item) => item.url?.includes('/watch?v='))
-            .slice(0, 12)
+            .slice(0, 30)
             .map((item) => ({
               id: item.url.split('v=')[1]?.split('&')[0],
               source: 'youtube',
@@ -427,11 +473,12 @@ window.ByteAPI = (() => {
       tracks = attempts.find((attempt) => attempt.status === 'fulfilled' && attempt.value.length)?.value || [];
     }
 
+    tracks = rankSearchResults(query, tracks);
     if (tracks.length) setCachedYtSearch(normalized, tracks);
     return tracks;
   }
 
-  async function searchLicensedFullTracks(query) {
+  async function searchLicensedFullTracks(query, qualityPreference = 'standard') {
     const cleanQuery = (query || '').trim();
     if (!cleanQuery) return [];
 
@@ -439,7 +486,7 @@ window.ByteAPI = (() => {
       const params = new URLSearchParams({
         q: `"${cleanQuery.replace(/(["\\])/g, '\\$1')}" AND mediatype:audio`,
         fl: 'identifier,title,creator,description',
-        rows: '20',
+        rows: '50',
         page: '1',
         output: 'json'
       });
@@ -452,7 +499,7 @@ window.ByteAPI = (() => {
       const searchData = await searchRes.json();
       const docs = (searchData.response?.docs || []).filter((doc) => doc.identifier);
 
-      const settled = await Promise.allSettled(docs.slice(0, 8).map(async (doc) => {
+      const settled = await Promise.allSettled(docs.slice(0, 12).map(async (doc) => {
         const metadataRes = await fetchWithTimeout(
           `https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`,
           {},
@@ -508,7 +555,9 @@ window.ByteAPI = (() => {
         .sort((a, b) => {
           const matchScore = scoreTrackMatch(b, cleanQuery) - scoreTrackMatch(a, cleanQuery);
           if (matchScore) return matchScore;
-          const priority = { mp3: 0, aac: 1, flac: 2, alac: 3, wav: 4, aiff: 5, ogg: 6, opus: 7 };
+          const standardPriority = { mp3: 0, aac: 1, ogg: 2, opus: 3, flac: 4, alac: 5, wav: 6, aiff: 7 };
+          const losslessPriority = { flac: 0, alac: 1, wav: 2, aiff: 3, mp3: 4, aac: 5, ogg: 6, opus: 7 };
+          const priority = qualityPreference === 'lossless' ? losslessPriority : standardPriority;
           const aExtension = String(a.audioFormat || '').toLowerCase();
           const bExtension = String(b.audioFormat || '').toLowerCase();
           return (priority[aExtension] ?? 9) - (priority[bExtension] ?? 9);
@@ -521,7 +570,7 @@ window.ByteAPI = (() => {
           seen.add(key);
           return true;
         })
-        .slice(0, 18);
+        .slice(0, 30);
     } catch (_) {
       return [];
     }
@@ -538,7 +587,7 @@ window.ByteAPI = (() => {
       );
       if (!res.ok) return [];
       const data = await res.json();
-      return (data.items || [])
+      const tracks = (data.items || [])
         .filter((item) => item.id && (item.name || item.title))
         .map((item) => ({
           id: `pencari-${item.id}`,
@@ -550,6 +599,7 @@ window.ByteAPI = (() => {
           cover: toHttps(item.poster || item.background) || FALLBACK_COVER,
           duration: parseTrackDuration(item.duration || item.runtime)
         }));
+      return rankSearchResults(cleanQuery, tracks);
     } catch (_) {
       return [];
     }
@@ -647,15 +697,15 @@ window.ByteAPI = (() => {
     };
   }
 
-  async function searchDualCatalog(query, customApiKey = '') {
+  async function searchDualCatalog(query, customApiKey = '', qualityPreference = 'standard') {
     const [pencariRes, youtubeRes, licensedRes, videoRes] = await Promise.allSettled([
       searchPencariTracks(query),
       searchYoutubeTracks(query, customApiKey),
-      searchLicensedFullTracks(query),
+      searchLicensedFullTracks(query, qualityPreference),
       searchYoutubeVideos(query, customApiKey)
     ]);
 
-    const pencari = pencariRes.status === 'fulfilled' ? pencariRes.value : [];
+    const pencari = pencariRes.status === 'fulfilled' ? rankSearchResults(query, pencariRes.value) : [];
     const youtube = youtubeRes.status === 'fulfilled' ? youtubeRes.value : [];
     const licensed = licensedRes.status === 'fulfilled' ? licensedRes.value : [];
 
@@ -663,7 +713,7 @@ window.ByteAPI = (() => {
       pencari,
       licensed,
       youtube,
-      videos: videoRes.status === 'fulfilled' ? videoRes.value : []
+      videos: videoRes.status === 'fulfilled' ? rankSearchResults(query, videoRes.value) : []
     };
   }
 
@@ -727,8 +777,29 @@ window.ByteAPI = (() => {
       }
     } catch (_) {}
 
-    const candidates = await searchLyricsCandidates(`${cleanTitle || title} ${artist.split(',')[0]}`);
-    const best = candidates.find((c) => c.hasSynced) || candidates[0];
+    const lyricsArtist = artist.split(',')[0].replace(/- Topic/i, '').trim();
+    try {
+      const res = await fetchWithTimeout(
+        `https://api.lyrics.ovh/v1/${encodeURIComponent(lyricsArtist)}/${encodeURIComponent(cleanTitle || title)}`,
+        {},
+        6000
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data.lyrics?.trim()) return { type: 'plain', text: data.lyrics.trim() };
+      }
+    } catch (_) {}
+
+    const candidates = await searchLyricsCandidates(`${cleanTitle || title} ${lyricsArtist}`);
+    const rankedCandidates = rankSearchResults(
+      `${cleanTitle || title} ${lyricsArtist}`,
+      candidates.map((candidate) => ({
+        ...candidate,
+        title: candidate.trackName,
+        artist: candidate.artistName
+      }))
+    );
+    const best = rankedCandidates.find((candidate) => candidate.hasSynced) || rankedCandidates[0];
     if (best?.hasSynced) return { type: 'synced', lines: parseLRC(best.syncedLyrics) };
     if (best?.plainLyrics) return { type: 'plain', text: best.plainLyrics };
 
