@@ -15,11 +15,6 @@ window.ByteAPI = (() => {
       </svg>`
     );
 
-  const SAAVN_BASES = [
-    'https://saavn.sumit.co/api',
-    'https://saavn-api-sigma.vercel.app/api'
-  ];
-
   const PIPED_INSTANCES = [
     'https://pipedapi.kavin.rocks',
     'https://api.piped.private.coffee',
@@ -266,7 +261,7 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 3. OFFICIAL MUSIC ENGINE (ITUNES MY/US + DEEZER + 320KBPS SAAVN RESOLVER)
+  // 3. MUSIC CATALOG (ITUNES MY/US + DEEZER)
   // ==========================================
   const JUNK_VERSION_REGEX =
     /\b(instrumental|karaoke|ringtone|8d audio|slowed|reverb|nightcore|sped up|backing track|tribute to|originally performed|made famous by|cover version|piano version|guitar version|music box|lullaby)\b/i;
@@ -325,25 +320,6 @@ window.ByteAPI = (() => {
     return score;
   }
 
-  function pickSaavnStream(downloadUrls) {
-    if (!Array.isArray(downloadUrls) || !downloadUrls.length) return null;
-    const order = ['320kbps', '160kbps', '96kbps', '48kbps'];
-    for (const q of order) {
-      const match = downloadUrls.find((d) => d.quality === q);
-      const link = match?.url || match?.link;
-      if (link) return { url: toHttps(link), bitrate: match.quality || '' };
-    }
-    const last = downloadUrls[downloadUrls.length - 1];
-    const link = last?.url || last?.link || '';
-    return link ? { url: toHttps(link), bitrate: last?.quality || '' } : null;
-  }
-
-  function pickSaavnImage(images) {
-    if (!Array.isArray(images) || !images.length) return FALLBACK_COVER;
-    const best = images.find((i) => i.quality === '500x500') || images[images.length - 1];
-    return toHttps(best?.url || best?.link || '') || FALLBACK_COVER;
-  }
-
   // Regional + Global Official Catalog via Worker (iTunes MY + iTunes US + Deezer)
   async function searchItunesCatalog(query) {
     try {
@@ -397,91 +373,10 @@ window.ByteAPI = (() => {
     }
   }
 
-  // Direct 320kbps AAC catalog (used for Indian tracks & direct stream resolution)
-  async function searchSaavnDirect(query) {
-    for (const base of SAAVN_BASES) {
-      try {
-        const res = await fetchWithTimeout(
-          `${base}/search/songs?query=${encodeURIComponent(query)}&page=0&limit=15`,
-          {},
-          6000
-        );
-        if (!res.ok) continue;
-
-        const json = await res.json();
-        const results = json?.data?.results || json?.results || [];
-        const tracks = results
-          .map((item) => {
-            const stream = pickSaavnStream(item.downloadUrl);
-            if (!stream?.url) return null;
-            const artistStr =
-              item.artists?.primary?.map((a) => a.name).join(', ') ||
-              item.primaryArtists ||
-              'Unknown Artist';
-            return {
-              id: `saavn-${item.id}`,
-              source: 'saavn',
-              title: decodeHtml(item.name || item.title || 'Unknown Title'),
-              artist: decodeHtml(artistStr),
-              cover: pickSaavnImage(item.image),
-              duration: Number(item.duration || 0),
-              streamUrl: stream.url,
-              streamBitrate: stream.bitrate
-            };
-          })
-          .filter(Boolean);
-
-        if (tracks.length) return tracks;
-      } catch (_) {}
-    }
-    return [];
-  }
-
-  // Strict Saavn match used for fallback playback with bitrate metadata.
-  async function resolveDirectAudioTrack(title, artist) {
-    const q = `${title} ${artist}`.trim();
-    const candidates = await searchSaavnDirect(q);
-    if (!candidates.length) return null;
-
-    const targetTitle = normalizeText(title);
-    const primaryArtist = normalizeText(artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]);
-
-    for (const c of candidates) {
-      if (JUNK_VERSION_REGEX.test(c.title) || JUNK_VERSION_REGEX.test(c.artist)) continue;
-      const cTitle = normalizeText(c.title);
-      const cArtist = normalizeText(c.artist);
-
-      const titleMatches =
-        cTitle === targetTitle ||
-        (targetTitle.length >= 4 && (cTitle.includes(targetTitle) || targetTitle.includes(cTitle)));
-      const artistMatches =
-        primaryArtist.length >= 3 && (cArtist.includes(primaryArtist) || primaryArtist.includes(cArtist));
-
-      if (titleMatches && artistMatches && c.streamUrl) {
-        return c;
-      }
-    }
-    return null;
-  }
-
-  async function resolveDirectAudioStream(title, artist) {
-    const track = await resolveDirectAudioTrack(title, artist);
-    return track?.streamUrl || null;
-  }
-
   async function searchOfficialTracks(query) {
-    const [itunesRes, saavnRes] = await Promise.allSettled([
-      searchItunesCatalog(query),
-      searchSaavnDirect(query)
-    ]);
+    const itunesList = await searchItunesCatalog(query);
 
-    const itunesList = itunesRes.status === 'fulfilled' ? itunesRes.value : [];
-    const saavnList = saavnRes.status === 'fulfilled' ? saavnRes.value : [];
-
-    const validSaavn = saavnList.filter((t) => scoreTrackMatch(t, query) >= 90);
-    const combined = [...validSaavn, ...itunesList];
-
-    const ranked = combined
+    const ranked = itunesList
       .map((t) => ({ track: t, score: scoreTrackMatch(t, query) }))
       .filter((item) => item.score > 0)
       .sort((a, b) => b.score - a.score)
@@ -534,7 +429,7 @@ window.ByteAPI = (() => {
 
     try {
       const keyParam = customApiKey ? `&key=${encodeURIComponent(customApiKey)}` : '';
-      const res = await fetchWithTimeout(`/api/yt-search?q=${encodeURIComponent(query)}${keyParam}`, {}, 7500);
+      const res = await fetchWithTimeout(`/api/yt-search?q=${encodeURIComponent(query)}${keyParam}`, {}, 5000);
       if (res.ok) {
         const data = await res.json();
         tracks = (data.items || []).map((v) => ({
@@ -572,32 +467,44 @@ window.ByteAPI = (() => {
     }
 
     if (!tracks.length) {
-      for (const host of PIPED_INSTANCES) {
-        try {
-          const res = await fetchWithTimeout(`${host}/search?q=${encodeURIComponent(query)}&filter=videos`, {}, 5000);
-          if (!res.ok) continue;
+      const attempts = await Promise.allSettled(
+        PIPED_INSTANCES.map(async (host) => {
+          const res = await fetchWithTimeout(
+            `${host}/search?q=${encodeURIComponent(query)}&filter=videos`,
+            {},
+            3500
+          );
+          if (!res.ok) return [];
           const data = await res.json();
-          const items = (data.items || []).filter((i) => i.url?.includes('/watch?v='));
-          if (items.length) {
-            tracks = items.slice(0, 12).map((i) => {
-              const vid = i.url.split('v=')[1]?.split('&')[0];
-              return {
-                id: vid,
-                source: 'youtube',
-                title: i.title || 'YouTube Audio',
-                artist: i.uploaderName || 'YouTube',
-                cover: toHttps(i.thumbnail) || FALLBACK_COVER,
-                duration: Number(i.duration || 0)
-              };
-            });
-            break;
-          }
-        } catch (_) {}
-      }
+          return (data.items || [])
+            .filter((item) => item.url?.includes('/watch?v='))
+            .slice(0, 12)
+            .map((item) => ({
+              id: item.url.split('v=')[1]?.split('&')[0],
+              source: 'youtube',
+              title: item.title || 'YouTube Audio',
+              artist: item.uploaderName || 'YouTube',
+              cover: toHttps(item.thumbnail) || FALLBACK_COVER,
+              duration: Number(item.duration || 0)
+            }))
+            .filter((track) => track.id);
+        })
+      );
+      tracks = attempts.find((attempt) => attempt.status === 'fulfilled' && attempt.value.length)?.value || [];
     }
 
     if (tracks.length) setCachedYtSearch(normalized, tracks);
     return tracks;
+  }
+
+  async function findYoutubeMatch(title, artist, customApiKey = '') {
+    const query = `${title} ${artist}`.trim();
+    if (!query) return null;
+    const tracks = await searchYoutubeTracks(query, customApiKey);
+    const best = tracks
+      .map((track) => ({ track, score: scoreTrackMatch(track, query) }))
+      .sort((a, b) => b.score - a.score)[0];
+    return best?.score >= 90 ? best.track : null;
   }
 
   async function searchLicensedLosslessTracks(query) {
@@ -615,17 +522,17 @@ window.ByteAPI = (() => {
       const searchRes = await fetchWithTimeout(
         `https://archive.org/advancedsearch.php?${params.toString()}`,
         {},
-        9000
+        3000
       );
       if (!searchRes.ok) return [];
       const searchData = await searchRes.json();
       const docs = (searchData.response?.docs || []).filter((doc) => doc.identifier);
 
-      const settled = await Promise.allSettled(docs.slice(0, 8).map(async (doc) => {
+      const settled = await Promise.allSettled(docs.slice(0, 4).map(async (doc) => {
         const metadataRes = await fetchWithTimeout(
           `https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`,
           {},
-          8000
+          2500
         );
         if (!metadataRes.ok) return [];
         const metadata = await metadataRes.json();
@@ -779,11 +686,21 @@ window.ByteAPI = (() => {
     ]);
 
     const official = officialRes.status === 'fulfilled' ? officialRes.value : [];
+    const youtube = youtubeRes.status === 'fulfilled' ? youtubeRes.value : [];
     const lossless = losslessRes.status === 'fulfilled' ? losslessRes.value : [];
+    const officialWithYoutubeMatches = official.map((track) => {
+      const match = youtube
+        .map((candidate) => ({
+          candidate,
+          score: scoreTrackMatch(candidate, `${track.title} ${track.artist}`)
+        }))
+        .sort((a, b) => b.score - a.score)[0];
+      return match?.score >= 90 ? { ...track, youtubeFallbackId: match.candidate.id } : track;
+    });
 
     return {
-      official: attachLosslessStreams(official, lossless),
-      youtube: youtubeRes.status === 'fulfilled' ? youtubeRes.value : [],
+      official: attachLosslessStreams(officialWithYoutubeMatches, lossless),
+      youtube,
       videos: videoRes.status === 'fulfilled' ? videoRes.value : []
     };
   }
@@ -880,10 +797,9 @@ window.ByteAPI = (() => {
     fetchChartEntries,
     fetchArtistProfile,
     fetchAlbumTracks,
-    resolveDirectAudioTrack,
-    resolveDirectAudioStream,
     searchOfficialTracks,
     searchYoutubeTracks,
+    findYoutubeMatch,
     searchDualCatalog,
     searchTracks,
     searchYoutubeVideos,

@@ -672,8 +672,8 @@
       html += `
         <div class="space-y-1">
           <div class="flex items-center justify-between">
-            <h2 class="text-base font-bold tracking-tight text-white">Official Music</h2>
-            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-400">LOSSLESS FIRST • UP TO 320KBPS AAC</span>
+            <h2 class="text-base font-bold tracking-tight text-white">Music Catalog</h2>
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-400">OPEN-LICENSE AUDIO WHEN AVAILABLE</span>
           </div>
           <div id="search-sec-official" class="divide-y divide-white/10"></div>
         </div>
@@ -684,8 +684,8 @@
       html += `
         <div class="space-y-1">
           <div class="flex items-center justify-between">
-            <h2 class="text-base font-bold tracking-tight text-white">YouTube Audio</h2>
-            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-zinc-300">SCREEN ON</span>
+            <h2 class="text-base font-bold tracking-tight text-white">YouTube Player</h2>
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-zinc-300">ADAPTIVE QUALITY</span>
           </div>
           <div id="search-sec-youtube" class="divide-y divide-white/10"></div>
         </div>
@@ -740,7 +740,7 @@
     pillsEl.classList.remove('hidden');
     updateFilterPillsUI();
 
-    statusEl.textContent = `Searching official music, YouTube audio and video for "${query}"...`;
+    statusEl.textContent = `Searching the music catalog and YouTube for "${query}"...`;
     statusEl.classList.remove('hidden');
 
     BytePlayer.ensureYtPlayer();
@@ -1100,7 +1100,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=24').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=28').catch(() => {});
   }
 
   renderHomeRecent();

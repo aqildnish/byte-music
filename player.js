@@ -1,37 +1,9 @@
 window.BytePlayer = (() => {
-  const { FALLBACK_COVER, fetchHdArtwork, resolveDirectAudioTrack, searchTracks } = window.ByteAPI;
+  const { FALLBACK_COVER, fetchHdArtwork, findYoutubeMatch, searchTracks } = window.ByteAPI;
   const ByteLyrics = window.ByteLyrics;
 
   const SILENT_WAV =
     'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
-
-  const FALLBACK_PIPED_INSTANCES = [
-    'https://pipedapi.kavin.rocks',
-    'https://api.piped.private.coffee',
-    'https://pipedapi.adminforge.de',
-    'https://pipedapi.leptons.xyz',
-    'https://pipedapi.drgns.space'
-  ];
-
-  const INVIDIOUS_INSTANCES = [
-    'https://inv.nadeko.net',
-    'https://invidious.nerdvpn.de',
-    'https://yewtu.be',
-    'https://invidious.jing.rocks'
-  ];
-
-  const COBALT_INSTANCES = [
-    'https://cobalt-api.kwiatekmiki.com',
-    'https://cobalt.api.timelessnesses.me',
-    'https://api.cobalt.tools'
-  ];
-
-  const PENCARI_MUSIC_BASES = [
-    'https://stream1.pencarimovie.com/music',
-    'https://stream.pencarimovie.com/music'
-  ];
-
-  let cachedLivePiped = null;
 
   const state = {
     enginePref: localStorage.getItem('bytemusic_engine') || 'hybrid',
@@ -260,10 +232,12 @@ window.BytePlayer = (() => {
   function playFullAudioUrlWithTimeout(url, timeoutMs = 7500) {
     return new Promise((resolve, reject) => {
       let settled = false;
+      const attemptId = state.playAttemptId;
       const timer = setTimeout(() => {
         if (!settled) {
           settled = true;
           cleanup();
+          if (attemptId === state.playAttemptId) audio.pause();
           reject(new Error('Timeout'));
         }
       }, timeoutMs);
@@ -276,6 +250,14 @@ window.BytePlayer = (() => {
       }
 
       function onMeta() {
+        if (attemptId !== state.playAttemptId) {
+          if (!settled) {
+            settled = true;
+            cleanup();
+            reject(new Error('Playback replaced'));
+          }
+          return;
+        }
         // Reject 30-second preview clips automatically
         if (Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45) {
           if (!settled) {
@@ -288,6 +270,14 @@ window.BytePlayer = (() => {
       }
 
       function onPlaying() {
+        if (attemptId !== state.playAttemptId) {
+          if (!settled) {
+            settled = true;
+            cleanup();
+            reject(new Error('Playback replaced'));
+          }
+          return;
+        }
         if (Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45) {
           onMeta();
           return;
@@ -322,117 +312,13 @@ window.BytePlayer = (() => {
     });
   }
 
-  async function fetchJsonFast(url, ms = 4800, options = {}) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), ms);
-    try {
-      const res = await fetch(url, { ...options, signal: ctrl.signal });
-      if (!res.ok) return null;
-      return await res.json();
-    } catch (_) {
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  async function getLivePipedInstances() {
-    if (cachedLivePiped && cachedLivePiped.length) return cachedLivePiped;
-    try {
-      const list = await fetchJsonFast('https://piped-instances.kavin.rocks/', 3500);
-      if (Array.isArray(list) && list.length) {
-        const healthy = list
-          .filter((inst) => inst.api_url && inst.up_to_date !== false)
-          .slice(0, 6)
-          .map((inst) => inst.api_url.replace(/\/$/, ''));
-        if (healthy.length) {
-          cachedLivePiped = healthy;
-          return healthy;
-        }
-      }
-    } catch (_) {}
-    return FALLBACK_PIPED_INSTANCES;
-  }
-
-  async function resolvePencariMusicStream(title, artist) {
-    const q = encodeURIComponent(`${title} ${artist}`.trim());
-    for (const base of PENCARI_MUSIC_BASES) {
-      try {
-        const cat = await fetchJsonFast(`${base}/catalog/music/search/search=${q}.json`, 4200);
-        const meta = cat?.metas?.[0];
-        if (!meta?.id) continue;
-
-        const st = await fetchJsonFast(`${base}/stream/music/${encodeURIComponent(meta.id)}.json`, 4500);
-        const direct = (st?.streams || []).find((s) => s.url && /^https?:\/\//i.test(s.url));
-        if (direct?.url) return direct.url;
-      } catch (_) {}
-    }
-    return null;
-  }
-
-  // Resolves full-length direct audio via Cobalt API (bypasses googlevideo IP locks)
-  async function resolveCobaltAudioUrl(videoId) {
-    const ytUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
-    const attempts = COBALT_INSTANCES.map((host) =>
-      fetchJsonFast(`${host}/`, 5000, {
-        method: 'POST',
-        headers: {
-          'Accept': 'application/json',
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          url: ytUrl,
-          downloadMode: 'audio',
-          audioFormat: 'mp3',
-          audioBitrate: '256'
-        })
-      })
-    );
-    const results = await Promise.all(attempts);
-    for (const data of results) {
-      if (data?.url && /^https?:\/\//i.test(data.url)) {
-        return data.url;
-      }
-    }
-    return null;
-  }
-
-  // Resolves FULL-LENGTH direct audio stream URLs (M4A/MP3/Opus) for HTML5 <audio>
-  // Never uses 30s previews and never opens a video iframe!
-  async function resolvePureAudioUrls(title, artist) {
-    const streams = [];
-    const cleanTitle = title.replace(/\(.*?\)|\[.*?\]/g, '').trim();
-    const primaryArtist = artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0].trim();
-    const query = `${cleanTitle || title} ${primaryArtist} official audio`.trim();
-
-    const [workerRes, saavnDirect] = await Promise.all([
-      fetchJsonFast(
-        `/api/resolve-audio?title=${encodeURIComponent(cleanTitle || title)}&artist=${encodeURIComponent(primaryArtist)}&q=${encodeURIComponent(query)}`,
-        9000
-      ),
-      resolveDirectAudioTrack(title, artist)
-    ]);
-
-    if (saavnDirect?.streamUrl) {
-      streams.push({ url: saavnDirect.streamUrl, bitrate: saavnDirect.streamBitrate || '' });
-    }
-
-    if (Array.isArray(workerRes?.urls)) {
-      workerRes.urls.forEach((u) => {
-        if (u && !streams.some((stream) => stream.url === u)) streams.push({ url: u, bitrate: '' });
-      });
-    }
-
-    return streams;
-  }
-
   async function startYoutubePlayer(videoId, badgeEl) {
     audio.loop = false;
     audio.pause();
     audio.removeAttribute('src');
     state.activeEngine = 'youtube';
     syncStageVisibility();
-    badgeEl.textContent = 'YOUTUBE • SCREEN ON';
+    badgeEl.textContent = 'YOUTUBE PLAYER • ADAPTIVE QUALITY';
 
     const hostEl = document.getElementById('yt-player-host');
     if (hostEl) hostEl.classList.remove('hidden');
@@ -482,8 +368,10 @@ window.BytePlayer = (() => {
       return;
     }
 
-    // 2. OFFICIAL MUSIC AUDIO (Full-Length Pure HTML5 <audio> ONLY — Never 30s preview, never video!)
+    // 2. Catalog audio: prefer licensed lossless, then use the embedded player.
     hideYoutubePlayer();
+    audio.pause();
+    audio.removeAttribute('src');
     state.activeEngine = 'audio';
     syncStageVisibility();
 
@@ -517,53 +405,52 @@ window.BytePlayer = (() => {
       if (track.losslessStreamUrl) {
         badgeEl.textContent = `TRYING ${track.losslessFormat || 'LOSSLESS'} AUDIO...`;
         try {
-          await playFullAudioUrlWithTimeout(track.losslessStreamUrl, 7000);
+          await playFullAudioUrlWithTimeout(track.losslessStreamUrl, 4500);
           played = true;
           playedLossless = true;
         } catch (_) {}
         if (attemptId !== state.playAttemptId) return;
       }
 
-      if (!played && track.streamUrl) {
-        badgeEl.textContent = 'LOADING OFFICIAL AUDIO...';
+      if (!played && track.source === 'internet-archive' && track.streamUrl) {
+        badgeEl.textContent = 'LOADING OPEN-LICENSE AUDIO...';
         try {
-          await playFullAudioUrlWithTimeout(track.streamUrl, 7000);
+          await playFullAudioUrlWithTimeout(track.streamUrl, 4500);
           played = true;
-        } catch (_) {
-          track.streamUrl = '';
-        }
+          playedLossless = true;
+        } catch (_) {}
         if (attemptId !== state.playAttemptId) return;
       }
 
       if (!played && track.source !== 'internet-archive') {
-        badgeEl.textContent = 'LOADING FULL AUDIO...';
-        const candidateStreams = await resolvePureAudioUrls(track.title, track.artist);
+        badgeEl.textContent = 'OPENING YOUTUBE PLAYER...';
+        const youtubeTrack = track.youtubeFallbackId
+          ? { id: track.youtubeFallbackId }
+          : await findYoutubeMatch(track.title, track.artist, state.ytApiKey);
         if (attemptId !== state.playAttemptId) return;
-
-        for (const candidate of candidateStreams) {
+        if (youtubeTrack?.id) {
+          state.activeEngine = 'youtube';
+          syncStageVisibility();
+          await startYoutubePlayer(youtubeTrack.id, badgeEl);
           if (attemptId !== state.playAttemptId) return;
-          try {
-            await playFullAudioUrlWithTimeout(candidate.url, 7500);
-            track.streamUrl = candidate.url;
-            track.streamBitrate = candidate.bitrate;
-            played = true;
-            break;
-          } catch (_) {}
+          badgeEl.textContent = 'YOUTUBE PLAYER • ADAPTIVE QUALITY';
+          state.isPlaying = true;
+          updatePlayStateUI();
+          if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+          return;
         }
       }
 
       if (attemptId !== state.playAttemptId) return;
-      if (!played) throw new Error('Full audio stream unavailable');
+      if (!played) throw new Error('No playable source found');
 
       const isLosslessPlayback = playedLossless || track.source === 'internet-archive';
       const qualityLabel = isLosslessPlayback
         ? `${track.losslessFormat || 'LOSSLESS'} LOSSLESS`
-        : track.streamBitrate
-          ? `${String(track.streamBitrate).toUpperCase()} AAC`
-          : 'QUALITY UNKNOWN';
-      const sourceLabel = track.source === 'internet-archive'
+        : 'QUALITY UNKNOWN';
+      const sourceLabel = isLosslessPlayback
         ? 'OPEN-LICENSE AUDIO • LOCK-SCREEN'
-        : 'OFFICIAL AUDIO • LOCK-SCREEN';
+        : 'AUDIO • LOCK-SCREEN';
       badgeEl.textContent = `${sourceLabel} • ${qualityLabel}`;
       state.isPlaying = true;
       updatePlayStateUI();
@@ -574,8 +461,8 @@ window.BytePlayer = (() => {
       if (attemptId !== state.playAttemptId) return;
       badgeEl.textContent = 'AUDIO UNAVAILABLE';
       toast(track.source === 'internet-archive'
-        ? 'This lossless file could not be played by your browser'
-        : 'Full official audio stream busy—try again or use YouTube tab');
+        ? 'This open-license audio file could not be played by your browser'
+        : 'No match found—try a YouTube result or a different title');
       state.isPlaying = false;
       updatePlayStateUI();
     }
