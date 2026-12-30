@@ -22,9 +22,9 @@ window.ByteAPI = (() => {
   ];
 
   const YT_CACHE_KEY = 'bytemusic_yt_search_cache_v1';
-  const ARCHIVE_LICENSE_RE = /(creativecommons\.org\/licenses|creativecommons\.org\/publicdomain|public[\s-]?domain|cc0)/i;
+  const ARCHIVE_LICENSE_RE = /(creativecommons\.org\/licenses|creativecommons\.org\/publicdomain|creative\s+commons|public[\s-]?domain|cc0|cc[-_ ]by)/i;
+  const AUDIO_FORMAT_RE = /\.(flac|alac|wav|aiff?|mp3|m4a|ogg|opus)$/i;
   const LOSSLESS_FORMAT_RE = /\.(flac|alac|wav|aiff?)$/i;
-  const LOSSLESS_DESCRIPTION_RE = /^(flac|alac|wav|aiff?|apple lossless audio codec)$/i;
 
   const CURATED_CHARTS = [
     {
@@ -540,7 +540,7 @@ window.ByteAPI = (() => {
     return tracks;
   }
 
-  async function searchLicensedLosslessTracks(query) {
+  async function searchLicensedFullTracks(query) {
     const cleanQuery = (query || '').trim();
     if (!cleanQuery) return [];
 
@@ -548,7 +548,7 @@ window.ByteAPI = (() => {
       const params = new URLSearchParams({
         q: `"${cleanQuery.replace(/(["\\])/g, '\\$1')}" AND mediatype:audio`,
         fl: 'identifier,title,creator,description',
-        rows: '12',
+        rows: '20',
         page: '1',
         output: 'json'
       });
@@ -561,11 +561,11 @@ window.ByteAPI = (() => {
       const searchData = await searchRes.json();
       const docs = (searchData.response?.docs || []).filter((doc) => doc.identifier);
 
-      const settled = await Promise.allSettled(docs.slice(0, 4).map(async (doc) => {
+      const settled = await Promise.allSettled(docs.slice(0, 8).map(async (doc) => {
         const metadataRes = await fetchWithTimeout(
           `https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`,
           {},
-          2500
+          3500
         );
         if (!metadataRes.ok) return [];
         const metadata = await metadataRes.json();
@@ -576,34 +576,33 @@ window.ByteAPI = (() => {
         ].filter(Boolean).join(' ');
         if (!ARCHIVE_LICENSE_RE.test(license)) return [];
 
-        const files = (metadata.files || []).filter((file) => {
-          const name = file.name || '';
-          const format = file.format || '';
-          return Boolean(name) && (LOSSLESS_FORMAT_RE.test(name) || LOSSLESS_DESCRIPTION_RE.test(format));
-        });
-        return files.slice(0, 3).map((file) => {
+        const files = (metadata.files || [])
+          .filter((file) => AUDIO_FORMAT_RE.test(file.name || ''))
+          .filter((file) => !file.length || Number(file.length) >= 60);
+        const creator = Array.isArray(doc.creator) ? doc.creator.join(', ') : (doc.creator || '');
+        return files.map((file) => {
           const filename = String(file.name || '').split('/').map(encodeURIComponent).join('/');
-          const trackTitle = String(file.name || '').split('/').pop().replace(/\.(flac|alac|wav|aiff?)$/i, '');
-          const extension = String(file.name || '').match(/\.(flac|alac|wav|aiff?)$/i)?.[1];
-          const rawFormat = LOSSLESS_DESCRIPTION_RE.test(file.format || '') ? file.format : extension || '';
-          const format = /apple lossless|alac/i.test(rawFormat) ? 'ALAC'
-            : /flac/i.test(rawFormat) ? 'FLAC'
-              : /wav/i.test(rawFormat) ? 'WAV'
-                : /aiff?/i.test(rawFormat) ? 'AIFF' : 'Lossless';
+          const extension = String(file.name || '').match(/\.([^.]+)$/)?.[1].toLowerCase() || '';
+          const trackTitle = String(file.name || '').split('/').pop().replace(/\.[^.]+$/, '');
+          const format = extension === 'm4a' ? 'AAC'
+            : extension === 'opus' ? 'OPUS'
+              : extension.toUpperCase();
           const archiveUrl = `https://archive.org/details/${encodeURIComponent(doc.identifier)}`;
           const licenseUrl = /^https?:\/\//i.test(metadata.metadata?.licenseurl || '')
             ? metadata.metadata.licenseurl
             : archiveUrl;
-          const creator = Array.isArray(doc.creator) ? doc.creator.join(', ') : (doc.creator || '');
           return {
             id: `archive-${doc.identifier}-${file.name}`,
-            title: trackTitle || doc.title || 'Public-domain recording',
+            source: 'internet-archive',
+            provider: 'Internet Archive',
+            title: normalizeArchiveTrackTitle(trackTitle) || doc.title || 'Open-licensed recording',
             artist: creator || 'Internet Archive',
             archiveCreator: creator,
             cover: `https://archive.org/services/img/${encodeURIComponent(doc.identifier)}`,
-            duration: 0,
+            duration: Number(file.length || 0),
             streamUrl: `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${filename}`,
-            losslessFormat: format,
+            losslessFormat: LOSSLESS_FORMAT_RE.test(file.name || '') ? format : '',
+            audioFormat: format,
             license,
             licenseUrl,
             archiveUrl
@@ -611,9 +610,26 @@ window.ByteAPI = (() => {
         });
       }));
 
-      return settled
+      const tracks = settled
         .filter((result) => result.status === 'fulfilled')
         .flatMap((result) => result.value)
+        .filter((track) => scoreTrackMatch(track, cleanQuery) >= 90)
+        .sort((a, b) => {
+          const matchScore = scoreTrackMatch(b, cleanQuery) - scoreTrackMatch(a, cleanQuery);
+          if (matchScore) return matchScore;
+          const priority = { mp3: 0, aac: 1, flac: 2, alac: 3, wav: 4, aiff: 5, ogg: 6, opus: 7 };
+          const aExtension = String(a.audioFormat || '').toLowerCase();
+          const bExtension = String(b.audioFormat || '').toLowerCase();
+          return (priority[aExtension] ?? 9) - (priority[bExtension] ?? 9);
+        });
+      const seen = new Set();
+      return tracks
+        .filter((track) => {
+          const key = `${normalizeArchiveTrackTitle(track.title)}|${normalizeText(track.artist)}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        })
         .slice(0, 18);
     } catch (_) {
       return [];
@@ -622,33 +638,8 @@ window.ByteAPI = (() => {
 
   function normalizeArchiveTrackTitle(title) {
     return normalizeText(String(title || '')
-      .replace(/\.(flac|alac|wav|aiff?)$/i, '')
+      .replace(/\.(flac|alac|wav|aiff?|mp3|m4a|ogg|opus)$/i, '')
       .replace(/^(?:(?:cd|disc)\s*\d+[\s._-]*)?\d{1,3}[\s._-]+/i, ''));
-  }
-
-  function attachLosslessStreams(officialTracks, losslessTracks) {
-    return officialTracks.map((track) => {
-      const title = normalizeArchiveTrackTitle(track.title);
-      const artist = normalizeText(track.artist.split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]);
-      if (!title || artist.length < 3) return track;
-
-      const match = losslessTracks.find((candidate) => {
-        const candidateTitle = normalizeArchiveTrackTitle(candidate.title);
-        const candidateArtist = normalizeText(candidate.archiveCreator);
-        return candidateTitle === title &&
-          candidateArtist.length >= 3 &&
-          (candidateArtist.includes(artist) || artist.includes(candidateArtist));
-      });
-
-      if (!match) return track;
-      return {
-        ...track,
-        losslessStreamUrl: match.streamUrl,
-        losslessFormat: match.losslessFormat,
-        losslessArchiveUrl: match.archiveUrl,
-        losslessLicenseUrl: match.licenseUrl
-      };
-    });
   }
 
   async function searchYoutubeVideos(query, customApiKey = '') {
@@ -711,18 +702,20 @@ window.ByteAPI = (() => {
   }
 
   async function searchDualCatalog(query, customApiKey = '') {
-    const [officialRes, youtubeRes, losslessRes, videoRes] = await Promise.allSettled([
+    const [officialRes, youtubeRes, licensedRes, videoRes] = await Promise.allSettled([
       searchOfficialTracks(query),
       searchYoutubeTracks(query, customApiKey),
-      searchLicensedLosslessTracks(query),
+      searchLicensedFullTracks(query),
       searchYoutubeVideos(query, customApiKey)
     ]);
 
     const official = officialRes.status === 'fulfilled' ? officialRes.value : [];
     const youtube = youtubeRes.status === 'fulfilled' ? youtubeRes.value : [];
-    const lossless = losslessRes.status === 'fulfilled' ? losslessRes.value : [];
+    const licensed = licensedRes.status === 'fulfilled' ? licensedRes.value : [];
+
     return {
-      official: attachLosslessStreams(official, lossless),
+      official,
+      licensed,
       youtube,
       videos: videoRes.status === 'fulfilled' ? videoRes.value : []
     };

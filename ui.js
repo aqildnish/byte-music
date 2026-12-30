@@ -17,7 +17,7 @@
     activeTab: 'home',
     previousView: 'home',
     searchFilter: 'all',
-    searchResultsData: { official: [], youtube: [], videos: [] },
+    searchResultsData: { official: [], licensed: [], youtube: [], videos: [] },
     curatedCards: JSON.parse(localStorage.getItem('bytemusic_curated_charts_v1') || '[]'),
     currentArtistData: null,
     currentAlbumTracks: [],
@@ -421,7 +421,7 @@
             ${t.providerUrl ? `<a href="${escapeHtml(t.providerUrl)}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-sky-300 hover:underline">Open full track in ${escapeHtml(t.provider || 'music service')}</a>` : ''}
             ${t.losslessStreamUrl || t.source === 'internet-archive' ? `<a href="${escapeHtml(t.losslessArchiveUrl || t.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-emerald-300 hover:underline">Internet Archive</a><span class="text-zinc-600"> · </span><a href="${escapeHtml(t.losslessLicenseUrl || t.licenseUrl || t.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-emerald-300 hover:underline">License</a>` : ''}
           </div>
-          <span class="text-[9px] font-bold tracking-wider text-[#fa243c]">${isQueueList && t.isAutoplay ? 'RADIO' : t.losslessStreamUrl ? `${escapeHtml(t.losslessFormat || 'LOSSLESS')} AVAILABLE` : t.source === 'internet-archive' ? escapeHtml(t.losslessFormat || 'LOSSLESS') : ''}</span>
+          <span class="text-[9px] font-bold tracking-wider text-[#fa243c]">${isQueueList && t.isAutoplay ? 'RADIO' : t.losslessStreamUrl ? `${escapeHtml(t.losslessFormat || 'LOSSLESS')} AVAILABLE` : t.source === 'internet-archive' ? `${escapeHtml(t.audioFormat || t.losslessFormat || 'FULL TRACK')} • OPEN LICENSE` : ''}</span>
           <span class="text-[10px] text-zinc-500 tabular-nums">${t.previewUrl ? 'PREVIEW' : t.duration ? BytePlayer.formatTime(t.duration) : ''}</span>
           ${
             isQueueList
@@ -650,17 +650,19 @@
   function renderDualSearchResults() {
     const resultsEl = document.getElementById('search-results');
     const statusEl = document.getElementById('search-status');
-    const { official, youtube, videos = [] } = uiState.searchResultsData;
+    const { official, licensed = [], youtube, videos = [] } = uiState.searchResultsData;
 
     const showOfficial = uiState.searchFilter === 'all' || uiState.searchFilter === 'official';
+    const showLicensed = uiState.searchFilter === 'all' || uiState.searchFilter === 'licensed';
     const showYoutube = uiState.searchFilter === 'all' || uiState.searchFilter === 'youtube';
     const showVideos = uiState.searchFilter === 'all' || uiState.searchFilter === 'videos';
 
     const visibleOfficial = showOfficial ? official : [];
+    const visibleLicensed = showLicensed ? licensed : [];
     const visibleYoutube = showYoutube ? youtube : [];
     const visibleVideos = showVideos ? videos : [];
 
-    if (!visibleOfficial.length && !visibleYoutube.length && !visibleVideos.length) {
+    if (!visibleOfficial.length && !visibleLicensed.length && !visibleYoutube.length && !visibleVideos.length) {
       statusEl.textContent = 'No results found for this filter. Try switching to "All" or another query.';
       statusEl.classList.remove('hidden');
       resultsEl.innerHTML = '';
@@ -678,6 +680,19 @@
             <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-400">OFFICIAL PROVIDER PREVIEWS</span>
           </div>
           <div id="search-sec-official" class="divide-y divide-white/10"></div>
+        </div>
+      `;
+    }
+
+    if (visibleLicensed.length) {
+      html += `
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-base font-bold tracking-tight text-white">Free Full Tracks</h2>
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-300">OPEN-LICENSED • FULL-LENGTH</span>
+          </div>
+          <p class="text-[11px] leading-relaxed text-zinc-500">Internet Archive recordings with Creative Commons or public-domain license metadata. Availability varies by song.</p>
+          <div id="search-sec-licensed" class="divide-y divide-white/10"></div>
         </div>
       `;
     }
@@ -709,6 +724,7 @@
     resultsEl.innerHTML = html;
 
     if (visibleOfficial.length) renderTrackRows(document.getElementById('search-sec-official'), visibleOfficial);
+    if (visibleLicensed.length) renderTrackRows(document.getElementById('search-sec-licensed'), visibleLicensed);
     if (visibleYoutube.length) renderTrackRows(document.getElementById('search-sec-youtube'), visibleYoutube);
     if (visibleVideos.length) renderTrackRows(document.getElementById('search-sec-videos'), visibleVideos);
   }
@@ -724,7 +740,7 @@
     const cancelBtn = document.getElementById('btn-search-cancel');
 
     if (!query.trim()) {
-      uiState.searchResultsData = { official: [], youtube: [], videos: [] };
+      uiState.searchResultsData = { official: [], licensed: [], youtube: [], videos: [] };
       resultsEl.innerHTML = '';
       document.getElementById('home-search-suggestions').classList.add('hidden');
       document.getElementById('search-input').setAttribute('aria-expanded', 'false');
@@ -1105,7 +1121,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=29').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=30').catch(() => {});
   }
 
   renderHomeRecent();

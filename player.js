@@ -408,22 +408,12 @@ window.BytePlayer = (() => {
       let played = false;
       let playedLossless = false;
 
-      if (track.losslessStreamUrl) {
-        badgeEl.textContent = `TRYING ${track.losslessFormat || 'LOSSLESS'} AUDIO...`;
-        try {
-          await playFullAudioUrlWithTimeout(track.losslessStreamUrl, 4500);
-          played = true;
-          playedLossless = true;
-        } catch (_) {}
-        if (attemptId !== state.playAttemptId) return;
-      }
-
       if (!played && track.source === 'internet-archive' && track.streamUrl) {
         badgeEl.textContent = 'LOADING OPEN-LICENSE AUDIO...';
         try {
           await playFullAudioUrlWithTimeout(track.streamUrl, 4500);
           played = true;
-          playedLossless = true;
+          playedLossless = Boolean(track.losslessFormat);
         } catch (_) {}
         if (attemptId !== state.playAttemptId) return;
       }
@@ -450,11 +440,13 @@ window.BytePlayer = (() => {
       if (attemptId !== state.playAttemptId) return;
       if (!played) throw new Error('No playable source found');
 
-      const isLosslessPlayback = playedLossless || track.source === 'internet-archive';
+      const isLosslessPlayback = playedLossless;
       const qualityLabel = isLosslessPlayback
-        ? `${track.losslessFormat || 'LOSSLESS'} LOSSLESS`
+        ? `${track.losslessFormat || track.audioFormat || 'LOSSLESS'} LOSSLESS`
+        : track.source === 'internet-archive'
+          ? `${track.audioFormat || 'FULL-LENGTH AUDIO'}`
         : 'QUALITY UNKNOWN';
-      const sourceLabel = isLosslessPlayback
+      const sourceLabel = track.source === 'internet-archive'
         ? 'OPEN-LICENSE AUDIO • LOCK-SCREEN'
         : 'AUDIO • LOCK-SCREEN';
       badgeEl.textContent = `${sourceLabel} • ${qualityLabel}`;
