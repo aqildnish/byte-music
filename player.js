@@ -2,8 +2,7 @@ window.BytePlayer = (() => {
   const {
     FALLBACK_COVER,
     fetchHdArtwork,
-    resolveOfficialPreview,
-    searchOfficialTracks,
+    searchLicensedFullTracks,
     searchYoutubeTracks
   } = window.ByteAPI;
   const ByteLyrics = window.ByteLyrics;
@@ -235,7 +234,7 @@ window.BytePlayer = (() => {
   }
 
   // Ensures the loaded audio stream is FULL-LENGTH (> 45s) and actually plays
-  function playFullAudioUrlWithTimeout(url, timeoutMs = 7500, allowPreview = false) {
+  function playFullAudioUrlWithTimeout(url, timeoutMs = 7500) {
     return new Promise((resolve, reject) => {
       let settled = false;
       const attemptId = state.playAttemptId;
@@ -265,7 +264,7 @@ window.BytePlayer = (() => {
           return;
         }
         // Reject 30-second preview clips automatically
-        if (!allowPreview && Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45) {
+        if (Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45) {
           if (!settled) {
             settled = true;
             cleanup();
@@ -284,7 +283,7 @@ window.BytePlayer = (() => {
           }
           return;
         }
-        if (!allowPreview && Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45) {
+        if (Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45) {
           onMeta();
           return;
         }
@@ -374,7 +373,7 @@ window.BytePlayer = (() => {
       return;
     }
 
-    // 2. Catalog audio: use licensed lossless or an official provider preview only.
+    // 2. Only explicitly licensed full-length audio can play outside YouTube.
     hideYoutubePlayer();
     audio.pause();
     audio.removeAttribute('src');
@@ -418,25 +417,6 @@ window.BytePlayer = (() => {
         if (attemptId !== state.playAttemptId) return;
       }
 
-      if (!played && track.source !== 'internet-archive') {
-        badgeEl.textContent = 'LOADING OFFICIAL PREVIEW...';
-        const officialTrack = await resolveOfficialPreview(track);
-        if (attemptId !== state.playAttemptId) return;
-        if (officialTrack?.previewUrl) {
-          Object.assign(track, officialTrack);
-          await playFullAudioUrlWithTimeout(officialTrack.previewUrl, 5000, true);
-          if (attemptId !== state.playAttemptId) return;
-          badgeEl.textContent = `${String(officialTrack.provider || 'OFFICIAL').toUpperCase()} • OFFICIAL PREVIEW`;
-          state.isPlaying = true;
-          updatePlayStateUI();
-          if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
-          if (officialTrack.providerUrl) {
-            toast('Official preview playing • Open the provider for the full track');
-          }
-          return;
-        }
-      }
-
       if (attemptId !== state.playAttemptId) return;
       if (!played) throw new Error('No playable source found');
 
@@ -460,7 +440,7 @@ window.BytePlayer = (() => {
       badgeEl.textContent = 'AUDIO UNAVAILABLE';
       toast(track.source === 'internet-archive'
         ? 'This open-license audio file could not be played by your browser'
-        : 'No official preview available—open the music provider link or choose a YouTube result');
+        : 'Only full-length open-licensed audio or YouTube tracks can play here');
       state.isPlaying = false;
       updatePlayStateUI();
     }
@@ -561,7 +541,7 @@ window.BytePlayer = (() => {
         : primaryArtist;
       const found = track.source === 'youtube'
         ? await searchYoutubeTracks(query, state.ytApiKey)
-        : await searchOfficialTracks(query);
+        : await searchLicensedFullTracks(query);
       if (requestId !== state.autoplayRequestId || getCurrentTrack()?.id !== track.id) return [];
 
       const seen = new Set([

@@ -211,7 +211,6 @@ window.ByteAPI = (() => {
           id: `itunes-song-${s.trackId}`,
           source: 'itunes-meta',
           provider: 'Apple Music',
-          previewUrl: toHttps(s.previewUrl),
           providerUrl: toHttps(s.trackViewUrl),
           title: s.trackName,
           artist: s.artistName || artistInfo.name,
@@ -259,7 +258,6 @@ window.ByteAPI = (() => {
         id: `itunes-song-${s.trackId}`,
         source: 'itunes-meta',
         provider: 'Apple Music',
-        previewUrl: toHttps(s.previewUrl),
         providerUrl: toHttps(s.trackViewUrl),
         title: s.trackName,
         artist: s.artistName || 'Artist',
@@ -269,7 +267,7 @@ window.ByteAPI = (() => {
   }
 
   // ==========================================
-  // 3. MUSIC CATALOG (ITUNES MY/US + DEEZER)
+  // 3. LICENSED FULL-TRACK SEARCH
   // ==========================================
   const JUNK_VERSION_REGEX =
     /\b(instrumental|karaoke|ringtone|8d audio|slowed|reverb|nightcore|sped up|backing track|tribute to|originally performed|made famous by|cover version|piano version|guitar version|music box|lullaby)\b/i;
@@ -326,114 +324,6 @@ window.ByteAPI = (() => {
     }
 
     return score;
-  }
-
-  // Regional + Global Official Catalog via Worker (iTunes MY + iTunes US + Deezer)
-  async function searchItunesCatalog(query) {
-    try {
-      const workerRes = await fetchWithTimeout(
-        `/api/catalog-search?q=${encodeURIComponent(query)}`,
-        {},
-        6500
-      );
-      if (workerRes.ok) {
-        const wData = await workerRes.json();
-        if (Array.isArray(wData.items) && wData.items.length) {
-          return wData.items.map((item) => ({
-            id: item.id || `itunes-song-${Date.now()}-${Math.random()}`,
-            source: 'itunes-meta',
-            provider: item.provider || 'Apple Music',
-            previewUrl: toHttps(item.previewUrl),
-            providerUrl: toHttps(item.providerUrl),
-            title: item.title,
-            artist: item.artist,
-            cover: toHttps(item.cover) || FALLBACK_COVER,
-            duration: Number(item.duration || 0)
-          }));
-        }
-      }
-    } catch (_) {}
-
-    // Direct client fallback if Worker endpoint is unreachable
-    try {
-      const [myRes, usRes] = await Promise.allSettled([
-        fetchWithTimeout(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&country=MY&media=music&entity=song&limit=20`, {}, 6000),
-        fetchWithTimeout(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&country=US&media=music&entity=song&limit=15`, {}, 6000)
-      ]);
-
-      const raw = [];
-      for (const r of [myRes, usRes]) {
-        if (r.status === 'fulfilled' && r.value.ok) {
-          const d = await r.value.json();
-          raw.push(...(d.results || []));
-        }
-      }
-
-      return raw
-        .filter((s) => s.trackName && s.artistName)
-        .map((s) => ({
-          id: `itunes-song-${s.trackId}`,
-          source: 'itunes-meta',
-          provider: 'Apple Music',
-          previewUrl: toHttps(s.previewUrl),
-          providerUrl: toHttps(s.trackViewUrl),
-          title: s.trackName,
-          artist: s.artistName,
-          cover: upgradeItunesArt(s.artworkUrl100),
-          duration: Math.round((s.trackTimeMillis || 0) / 1000)
-        }));
-    } catch (_) {
-      return [];
-    }
-  }
-
-  async function resolveOfficialPreview(track) {
-    if (!track || track.source === 'youtube') return null;
-    if (track.previewUrl) return track;
-
-    try {
-      const trackId = String(track.id || '').match(/(?:itunes-song-|chart-song-)(\d+)/)?.[1];
-      const url = trackId
-        ? `https://itunes.apple.com/lookup?id=${encodeURIComponent(trackId)}&country=MY`
-        : `https://itunes.apple.com/search?term=${encodeURIComponent(`${track.title} ${track.artist}`)}&country=MY&entity=song&limit=5`;
-      const res = await fetchWithTimeout(url, {}, 3500);
-      if (!res.ok) return null;
-      const data = await res.json();
-      const exact = (data.results || []).find((item) =>
-        normalizeText(item.trackName) === normalizeText(track.title) &&
-        normalizeText(item.artistName) === normalizeText(track.artist)
-      );
-      if (!exact?.previewUrl) return null;
-      return {
-        ...track,
-        provider: 'Apple Music',
-        previewUrl: toHttps(exact.previewUrl),
-        providerUrl: toHttps(exact.trackViewUrl) ||
-          `https://music.apple.com/search?term=${encodeURIComponent(`${track.title} ${track.artist}`)}`
-      };
-    } catch (_) {
-      return null;
-    }
-  }
-
-  async function searchOfficialTracks(query) {
-    const itunesList = await searchItunesCatalog(query);
-
-    const ranked = itunesList
-      .map((t) => ({ track: t, score: scoreTrackMatch(t, query) }))
-      .filter((item) => item.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .map((item) => item.track);
-
-    const seen = new Set();
-    return ranked
-      .filter((t) => {
-        const key = `${normalizeText(t.title)}|${normalizeText(t.artist)}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      })
-      .slice(0, 18);
   }
 
   // ==========================================
@@ -702,19 +592,16 @@ window.ByteAPI = (() => {
   }
 
   async function searchDualCatalog(query, customApiKey = '') {
-    const [officialRes, youtubeRes, licensedRes, videoRes] = await Promise.allSettled([
-      searchOfficialTracks(query),
+    const [youtubeRes, licensedRes, videoRes] = await Promise.allSettled([
       searchYoutubeTracks(query, customApiKey),
       searchLicensedFullTracks(query),
       searchYoutubeVideos(query, customApiKey)
     ]);
 
-    const official = officialRes.status === 'fulfilled' ? officialRes.value : [];
     const youtube = youtubeRes.status === 'fulfilled' ? youtubeRes.value : [];
     const licensed = licensedRes.status === 'fulfilled' ? licensedRes.value : [];
 
     return {
-      official,
       licensed,
       youtube,
       videos: videoRes.status === 'fulfilled' ? videoRes.value : []
@@ -725,7 +612,7 @@ window.ByteAPI = (() => {
     if (enginePref === 'youtube') {
       return searchYoutubeTracks(query, customApiKey);
     }
-    return searchOfficialTracks(query);
+    return searchLicensedFullTracks(query);
   }
 
   // ==========================================
@@ -811,8 +698,7 @@ window.ByteAPI = (() => {
     fetchChartEntries,
     fetchArtistProfile,
     fetchAlbumTracks,
-    resolveOfficialPreview,
-    searchOfficialTracks,
+    searchLicensedFullTracks,
     searchYoutubeTracks,
     searchDualCatalog,
     searchTracks,

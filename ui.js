@@ -17,7 +17,7 @@
     activeTab: 'home',
     previousView: 'home',
     searchFilter: 'all',
-    searchResultsData: { official: [], licensed: [], youtube: [], videos: [] },
+    searchResultsData: { licensed: [], youtube: [], videos: [] },
     curatedCards: JSON.parse(localStorage.getItem('bytemusic_curated_charts_v1') || '[]'),
     currentArtistData: null,
     currentAlbumTracks: [],
@@ -417,12 +417,12 @@
             <button data-artist-name="${escapeHtml(t.artist)}" class="artist-link text-[13px] text-zinc-400 hover:text-white hover:underline truncate block max-w-full text-left">
               ${escapeHtml(t.artist)}
             </button>
-            ${t.source === 'itunes-meta' ? `<span class="text-[9px] font-semibold uppercase tracking-wider text-sky-300">${escapeHtml(t.provider || 'Official Music')}</span>` : ''}
+            ${t.source === 'itunes-meta' ? `<span class="text-[9px] font-semibold uppercase tracking-wider text-sky-300">${escapeHtml(t.provider || 'Provider listing')}</span>` : ''}
             ${t.providerUrl ? `<a href="${escapeHtml(t.providerUrl)}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-sky-300 hover:underline">Open full track in ${escapeHtml(t.provider || 'music service')}</a>` : ''}
             ${t.losslessStreamUrl || t.source === 'internet-archive' ? `<a href="${escapeHtml(t.losslessArchiveUrl || t.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-emerald-300 hover:underline">Internet Archive</a><span class="text-zinc-600"> · </span><a href="${escapeHtml(t.losslessLicenseUrl || t.licenseUrl || t.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-emerald-300 hover:underline">License</a>` : ''}
           </div>
           <span class="text-[9px] font-bold tracking-wider text-[#fa243c]">${isQueueList && t.isAutoplay ? 'RADIO' : t.losslessStreamUrl ? `${escapeHtml(t.losslessFormat || 'LOSSLESS')} AVAILABLE` : t.source === 'internet-archive' ? `${escapeHtml(t.audioFormat || t.losslessFormat || 'FULL TRACK')} • OPEN LICENSE` : ''}</span>
-          <span class="text-[10px] text-zinc-500 tabular-nums">${t.previewUrl ? 'PREVIEW' : t.duration ? BytePlayer.formatTime(t.duration) : ''}</span>
+          <span class="text-[10px] text-zinc-500 tabular-nums">${t.duration ? BytePlayer.formatTime(t.duration) : ''}</span>
           ${
             isQueueList
               ? `<button data-remove-q="${idx}" aria-label="Remove from Queue" class="p-1.5 text-zinc-400 hover:text-rose-400">
@@ -650,19 +650,17 @@
   function renderDualSearchResults() {
     const resultsEl = document.getElementById('search-results');
     const statusEl = document.getElementById('search-status');
-    const { official, licensed = [], youtube, videos = [] } = uiState.searchResultsData;
+    const { licensed = [], youtube, videos = [] } = uiState.searchResultsData;
 
-    const showOfficial = uiState.searchFilter === 'all' || uiState.searchFilter === 'official';
     const showLicensed = uiState.searchFilter === 'all' || uiState.searchFilter === 'licensed';
     const showYoutube = uiState.searchFilter === 'all' || uiState.searchFilter === 'youtube';
     const showVideos = uiState.searchFilter === 'all' || uiState.searchFilter === 'videos';
 
-    const visibleOfficial = showOfficial ? official : [];
     const visibleLicensed = showLicensed ? licensed : [];
     const visibleYoutube = showYoutube ? youtube : [];
     const visibleVideos = showVideos ? videos : [];
 
-    if (!visibleOfficial.length && !visibleLicensed.length && !visibleYoutube.length && !visibleVideos.length) {
+    if (!visibleLicensed.length && !visibleYoutube.length && !visibleVideos.length) {
       statusEl.textContent = 'No results found for this filter. Try switching to "All" or another query.';
       statusEl.classList.remove('hidden');
       resultsEl.innerHTML = '';
@@ -671,18 +669,6 @@
 
     statusEl.classList.add('hidden');
     let html = '';
-
-    if (visibleOfficial.length) {
-      html += `
-        <div class="space-y-1">
-          <div class="flex items-center justify-between">
-            <h2 class="text-base font-bold tracking-tight text-white">Official Music</h2>
-            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-400">OFFICIAL PROVIDER PREVIEWS</span>
-          </div>
-          <div id="search-sec-official" class="divide-y divide-white/10"></div>
-        </div>
-      `;
-    }
 
     if (visibleLicensed.length) {
       html += `
@@ -723,7 +709,6 @@
 
     resultsEl.innerHTML = html;
 
-    if (visibleOfficial.length) renderTrackRows(document.getElementById('search-sec-official'), visibleOfficial);
     if (visibleLicensed.length) renderTrackRows(document.getElementById('search-sec-licensed'), visibleLicensed);
     if (visibleYoutube.length) renderTrackRows(document.getElementById('search-sec-youtube'), visibleYoutube);
     if (visibleVideos.length) renderTrackRows(document.getElementById('search-sec-videos'), visibleVideos);
@@ -740,7 +725,7 @@
     const cancelBtn = document.getElementById('btn-search-cancel');
 
     if (!query.trim()) {
-      uiState.searchResultsData = { official: [], licensed: [], youtube: [], videos: [] };
+      uiState.searchResultsData = { licensed: [], youtube: [], videos: [] };
       resultsEl.innerHTML = '';
       document.getElementById('home-search-suggestions').classList.add('hidden');
       document.getElementById('search-input').setAttribute('aria-expanded', 'false');
@@ -765,7 +750,7 @@
 
     const results = await searchDualCatalog(query, pState.ytApiKey);
     if (requestId !== searchRequestId) return;
-    if (pState.enginePref === 'youtube') results.official = [];
+    if (pState.enginePref === 'youtube') results.licensed = [];
     uiState.searchResultsData = results;
 
     renderDualSearchResults();
@@ -1121,7 +1106,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=30').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=31').catch(() => {});
   }
 
   renderHomeRecent();

@@ -12,10 +12,6 @@ export default {
       });
     }
 
-    if (url.pathname === '/api/catalog-search') {
-      return handleCatalogSearch(request, ctx);
-    }
-
     if (url.pathname === '/api/yt-search') {
       return handleYtSearch(request, env, ctx);
     }
@@ -33,92 +29,6 @@ export default {
 
 const SAFARI_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Mobile/15E148 Safari/604.1';
-
-async function handleCatalogSearch(request, ctx) {
-  const url = new URL(request.url);
-  const query = (url.searchParams.get('q') || '').trim();
-  const corsHeaders = {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*'
-  };
-
-  if (!query) {
-    return Response.json({ items: [] }, { headers: corsHeaders });
-  }
-
-  const cache = caches.default;
-  const cacheUrl = new URL(url);
-  cacheUrl.searchParams.set('_cache', 'official-audio-v2');
-  const cacheKey = new Request(cacheUrl.toString(), { method: 'GET' });
-  const cached = await cache.match(cacheKey);
-  if (cached) return cached;
-
-  const endpoints = [
-    `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&country=MY&media=music&entity=song&limit=20`,
-    `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&country=US&media=music&entity=song&limit=15`,
-    `https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=20`
-  ];
-  const responses = await Promise.all(
-    endpoints.map((endpoint) =>
-      fetch(endpoint, { headers: { 'User-Agent': SAFARI_UA } })
-        .then((response) => response.ok ? response.json() : null)
-        .catch(() => null)
-    )
-  );
-  const [itunesMy, itunesUs, deezer] = responses;
-  const seen = new Set();
-  const items = [];
-
-  for (const item of [...(itunesMy?.results || []), ...(itunesUs?.results || [])]) {
-    if (!item.trackName || !item.artistName) continue;
-    const key = `${item.trackName.toLowerCase().trim()}::${item.artistName.toLowerCase().trim()}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    items.push({
-      id: `itunes-song-${item.trackId}`,
-      title: item.trackName,
-      artist: item.artistName,
-      album: item.collectionName || '',
-      cover: upgradeArtwork(item.artworkUrl100),
-      duration: Math.round((item.trackTimeMillis || 0) / 1000),
-      provider: 'Apple Music',
-      previewUrl: item.previewUrl || '',
-      providerUrl: item.trackViewUrl || '',
-      source: 'itunes-meta'
-    });
-  }
-
-  for (const track of deezer?.data || []) {
-    if (!track.title || !track.artist?.name) continue;
-    const key = `${track.title.toLowerCase().trim()}::${track.artist.name.toLowerCase().trim()}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    items.push({
-      id: `deezer-${track.id}`,
-      title: track.title,
-      artist: track.artist.name,
-      album: track.album?.title || '',
-      cover: track.album?.cover_xl || track.album?.cover_big || track.album?.cover_medium || '',
-      duration: Number(track.duration || 0),
-      provider: 'Deezer',
-      previewUrl: track.preview || '',
-      providerUrl: track.link || '',
-      source: 'itunes-meta'
-    });
-  }
-
-  const response = Response.json(
-    { items },
-    {
-      headers: {
-        ...corsHeaders,
-        'Cache-Control': items.length ? 'public, max-age=3600, s-maxage=43200' : 'no-store'
-      }
-    }
-  );
-  if (items.length && ctx?.waitUntil) ctx.waitUntil(cache.put(cacheKey, response.clone()));
-  return response;
-}
 
 async function handleYtSearch(request, env, ctx) {
   const url = new URL(request.url);
@@ -251,8 +161,4 @@ function decodeEntities(value) {
     .replace(/&#39;/g, "'")
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>');
-}
-
-function upgradeArtwork(url) {
-  return (url || '').replace(/^http:\/\//i, 'https://').replace(/\/\d+x\d+bb\./, '/1200x1200bb.');
 }
