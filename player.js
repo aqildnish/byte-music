@@ -11,7 +11,7 @@ window.BytePlayer = (() => {
     'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
   const state = {
-    enginePref: localStorage.getItem('bytemusic_engine') || 'hybrid',
+    enginePref: localStorage.getItem('bytemusic_engine') || 'pencari',
     ytApiKey: localStorage.getItem('bytemusic_yt_api_key') || '',
     activeEngine: 'audio',
     ytVisualMode: localStorage.getItem('bytemusic_yt_visual') || 'art',
@@ -234,7 +234,7 @@ window.BytePlayer = (() => {
   }
 
   // Ensures the loaded audio stream is FULL-LENGTH (> 45s) and actually plays
-  function playFullAudioUrlWithTimeout(url, timeoutMs = 7500) {
+  function playFullAudioUrlWithTimeout(url, timeoutMs = 7500, requireKnownDuration = false) {
     return new Promise((resolve, reject) => {
       let settled = false;
       const attemptId = state.playAttemptId;
@@ -254,6 +254,11 @@ window.BytePlayer = (() => {
         audio.removeEventListener('error', onError);
       }
 
+      function durationIsTooShortOrUnknown() {
+        return (requireKnownDuration && (!Number.isFinite(audio.duration) || audio.duration <= 0))
+          || (Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45);
+      }
+
       function onMeta() {
         if (attemptId !== state.playAttemptId) {
           if (!settled) {
@@ -264,12 +269,12 @@ window.BytePlayer = (() => {
           return;
         }
         // Reject 30-second preview clips automatically
-        if (Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45) {
+        if (durationIsTooShortOrUnknown()) {
           if (!settled) {
             settled = true;
             cleanup();
             audio.pause();
-            reject(new Error('Preview clip rejected (<45s)'));
+            reject(new Error('Preview or unverifiable duration rejected'));
           }
         }
       }
@@ -283,7 +288,7 @@ window.BytePlayer = (() => {
           }
           return;
         }
-        if (Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45) {
+        if (durationIsTooShortOrUnknown()) {
           onMeta();
           return;
         }
@@ -417,6 +422,19 @@ window.BytePlayer = (() => {
         if (attemptId !== state.playAttemptId) return;
       }
 
+      if (!played && track.source === 'pencari' && track.streamId) {
+        badgeEl.textContent = 'LOADING PENCARIMUSIC FULL TRACK...';
+        const urls = await window.ByteAPI.resolvePencariStreams(track.streamId);
+        for (const url of urls) {
+          if (attemptId !== state.playAttemptId) return;
+          try {
+            await playFullAudioUrlWithTimeout(url, 7500, true);
+            played = true;
+            break;
+          } catch (_) {}
+        }
+      }
+
       if (attemptId !== state.playAttemptId) return;
       if (!played) throw new Error('No playable source found');
 
@@ -428,6 +446,8 @@ window.BytePlayer = (() => {
         : 'QUALITY UNKNOWN';
       const sourceLabel = track.source === 'internet-archive'
         ? 'OPEN-LICENSE AUDIO • LOCK-SCREEN'
+        : track.source === 'pencari'
+          ? 'PENCARIMUSIC • LOCK-SCREEN'
         : 'AUDIO • LOCK-SCREEN';
       badgeEl.textContent = `${sourceLabel} • ${qualityLabel}`;
       state.isPlaying = true;
@@ -440,7 +460,9 @@ window.BytePlayer = (() => {
       badgeEl.textContent = 'AUDIO UNAVAILABLE';
       toast(track.source === 'internet-archive'
         ? 'This open-license audio file could not be played by your browser'
-        : 'Only full-length open-licensed audio or YouTube tracks can play here');
+        : track.source === 'pencari'
+          ? 'No playable full-length PencariMusic stream was found'
+          : 'Only full-length open-licensed audio or YouTube tracks can play here');
       state.isPlaying = false;
       updatePlayStateUI();
     }

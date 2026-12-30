@@ -16,6 +16,14 @@ export default {
       return handleYtSearch(request, env, ctx);
     }
 
+    if (url.pathname === '/api/pencari-search') {
+      return handlePencariSearch(request);
+    }
+
+    if (url.pathname === '/api/pencari-stream') {
+      return handlePencariStream(request);
+    }
+
     if (url.pathname === '/api/resolve-audio' || url.pathname === '/api/yt-stream') {
       return Response.json(
         { error: 'Direct audio extraction is unavailable. Use licensed audio or the embedded player.' },
@@ -29,6 +37,76 @@ export default {
 
 const SAFARI_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Mobile/15E148 Safari/604.1';
+const PENCARI_ADDON_BASE =
+  'https://stream.pencarimovie.com/66ff097863dedb7ccd8401d5ffe616f3/music';
+
+async function fetchPencariJson(path) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6500);
+  try {
+    const response = await fetch(`${PENCARI_ADDON_BASE}${path}`, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' }
+    });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handlePencariSearch(request) {
+  const query = (new URL(request.url).searchParams.get('q') || '').trim();
+  if (!query) return Response.json({ items: [] });
+
+  const data = await fetchPencariJson(
+    `/catalog/movie/pm_music_search/search=${encodeURIComponent(query)}.json`
+  );
+  const resultItems = Array.isArray(data?.metas) ? data.metas : Array.isArray(data?.items) ? data.items : [];
+  const items = resultItems
+    .filter((item) => /^pm_[a-z0-9._-]+$/i.test(item.id || '') && (item.name || item.title))
+    .slice(0, 30)
+    .map((item) => ({
+      id: item.id,
+      name: item.name || item.title,
+      artist: item.artist || item.creator || '',
+      description: item.description || '',
+      poster: item.poster || '',
+      background: item.background || '',
+      duration: item.duration || item.runtime || 0
+    }));
+
+  return Response.json({ items }, {
+    status: data ? 200 : 502,
+    headers: { 'Cache-Control': 'no-store' }
+  });
+}
+
+async function handlePencariStream(request) {
+  const id = (new URL(request.url).searchParams.get('id') || '').trim();
+  if (!/^pm_[a-z0-9._-]+$/i.test(id)) {
+    return Response.json({ urls: [] }, { status: 400 });
+  }
+
+  const data = await fetchPencariJson(`/stream/movie/${encodeURIComponent(id)}.json`);
+  const streams = Array.isArray(data?.streams) ? data.streams : [];
+  const urls = streams
+    .map((stream) => stream.url)
+    .filter((value) => {
+      try {
+        return new URL(value).protocol === 'https:';
+      } catch (_) {
+        return false;
+      }
+    });
+
+  return Response.json({ urls }, {
+    status: data ? 200 : 502,
+    headers: { 'Cache-Control': 'no-store' }
+  });
+}
 
 async function handleYtSearch(request, env, ctx) {
   const url = new URL(request.url);

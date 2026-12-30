@@ -25,6 +25,7 @@ window.ByteAPI = (() => {
   const ARCHIVE_LICENSE_RE = /(creativecommons\.org\/licenses|creativecommons\.org\/publicdomain|creative\s+commons|public[\s-]?domain|cc0|cc[-_ ]by)/i;
   const AUDIO_FORMAT_RE = /\.(flac|alac|wav|aiff?|mp3|m4a|ogg|opus)$/i;
   const LOSSLESS_FORMAT_RE = /\.(flac|alac|wav|aiff?)$/i;
+  const PENCARI_API = '/api/pencari';
 
   const CURATED_CHARTS = [
     {
@@ -526,6 +527,61 @@ window.ByteAPI = (() => {
     }
   }
 
+  async function searchPencariTracks(query) {
+    const cleanQuery = (query || '').trim();
+    if (!cleanQuery) return [];
+    try {
+      const res = await fetchWithTimeout(
+        `${PENCARI_API}-search?q=${encodeURIComponent(cleanQuery)}`,
+        {},
+        7000
+      );
+      if (!res.ok) return [];
+      const data = await res.json();
+      return (data.items || [])
+        .filter((item) => item.id && (item.name || item.title))
+        .map((item) => ({
+          id: `pencari-${item.id}`,
+          streamId: item.id,
+          source: 'pencari',
+          provider: 'PencariMusic',
+          title: decodeHtml(item.name || item.title),
+          artist: decodeHtml(item.artist || item.description || 'PencariMusic'),
+          cover: toHttps(item.poster || item.background) || FALLBACK_COVER,
+          duration: parseTrackDuration(item.duration || item.runtime)
+        }));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function resolvePencariStreams(streamId) {
+    if (!/^pm_[a-z0-9._-]+$/i.test(String(streamId || ''))) return [];
+    try {
+      const res = await fetchWithTimeout(
+        `${PENCARI_API}-stream?id=${encodeURIComponent(streamId)}`,
+        {},
+        7000
+      );
+      if (!res.ok) return [];
+      const data = await res.json();
+      return (data.urls || [])
+        .filter((url) => typeof url === 'string' && /^https:\/\//i.test(url));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function parseTrackDuration(value) {
+    if (Number.isFinite(Number(value)) && Number(value) > 0) return Number(value);
+    if (typeof value !== 'string') return 0;
+    const parts = value.split(':').map((part) => Number(part));
+    if (parts.some((part) => !Number.isFinite(part))) return 0;
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    return 0;
+  }
+
   function normalizeArchiveTrackTitle(title) {
     return normalizeText(String(title || '')
       .replace(/\.(flac|alac|wav|aiff?|mp3|m4a|ogg|opus)$/i, '')
@@ -592,16 +648,19 @@ window.ByteAPI = (() => {
   }
 
   async function searchDualCatalog(query, customApiKey = '') {
-    const [youtubeRes, licensedRes, videoRes] = await Promise.allSettled([
+    const [pencariRes, youtubeRes, licensedRes, videoRes] = await Promise.allSettled([
+      searchPencariTracks(query),
       searchYoutubeTracks(query, customApiKey),
       searchLicensedFullTracks(query),
       searchYoutubeVideos(query, customApiKey)
     ]);
 
+    const pencari = pencariRes.status === 'fulfilled' ? pencariRes.value : [];
     const youtube = youtubeRes.status === 'fulfilled' ? youtubeRes.value : [];
     const licensed = licensedRes.status === 'fulfilled' ? licensedRes.value : [];
 
     return {
+      pencari,
       licensed,
       youtube,
       videos: videoRes.status === 'fulfilled' ? videoRes.value : []
@@ -609,6 +668,9 @@ window.ByteAPI = (() => {
   }
 
   async function searchTracks(query, enginePref = 'hybrid', customApiKey = '') {
+    if (enginePref === 'pencari') {
+      return searchPencariTracks(query);
+    }
     if (enginePref === 'youtube') {
       return searchYoutubeTracks(query, customApiKey);
     }
@@ -699,6 +761,8 @@ window.ByteAPI = (() => {
     fetchArtistProfile,
     fetchAlbumTracks,
     searchLicensedFullTracks,
+    searchPencariTracks,
+    resolvePencariStreams,
     searchYoutubeTracks,
     searchDualCatalog,
     searchTracks,

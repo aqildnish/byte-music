@@ -17,7 +17,7 @@
     activeTab: 'home',
     previousView: 'home',
     searchFilter: 'all',
-    searchResultsData: { licensed: [], youtube: [], videos: [] },
+    searchResultsData: { pencari: [], licensed: [], youtube: [], videos: [] },
     curatedCards: JSON.parse(localStorage.getItem('bytemusic_curated_charts_v1') || '[]'),
     currentArtistData: null,
     currentAlbumTracks: [],
@@ -418,6 +418,7 @@
               ${escapeHtml(t.artist)}
             </button>
             ${t.source === 'itunes-meta' ? `<span class="text-[9px] font-semibold uppercase tracking-wider text-sky-300">${escapeHtml(t.provider || 'Provider listing')}</span>` : ''}
+            ${t.source === 'pencari' ? '<span class="text-[9px] font-semibold uppercase tracking-wider text-emerald-300">PENCARIMUSIC STREAM</span>' : ''}
             ${t.providerUrl ? `<a href="${escapeHtml(t.providerUrl)}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-sky-300 hover:underline">Open full track in ${escapeHtml(t.provider || 'music service')}</a>` : ''}
             ${t.losslessStreamUrl || t.source === 'internet-archive' ? `<a href="${escapeHtml(t.losslessArchiveUrl || t.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-emerald-300 hover:underline">Internet Archive</a><span class="text-zinc-600"> · </span><a href="${escapeHtml(t.losslessLicenseUrl || t.licenseUrl || t.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-emerald-300 hover:underline">License</a>` : ''}
           </div>
@@ -650,17 +651,19 @@
   function renderDualSearchResults() {
     const resultsEl = document.getElementById('search-results');
     const statusEl = document.getElementById('search-status');
-    const { licensed = [], youtube, videos = [] } = uiState.searchResultsData;
+    const { pencari = [], licensed = [], youtube, videos = [] } = uiState.searchResultsData;
 
+    const showPencari = uiState.searchFilter === 'all' || uiState.searchFilter === 'pencari';
     const showLicensed = uiState.searchFilter === 'all' || uiState.searchFilter === 'licensed';
     const showYoutube = uiState.searchFilter === 'all' || uiState.searchFilter === 'youtube';
     const showVideos = uiState.searchFilter === 'all' || uiState.searchFilter === 'videos';
 
+    const visiblePencari = showPencari ? pencari : [];
     const visibleLicensed = showLicensed ? licensed : [];
     const visibleYoutube = showYoutube ? youtube : [];
     const visibleVideos = showVideos ? videos : [];
 
-    if (!visibleLicensed.length && !visibleYoutube.length && !visibleVideos.length) {
+    if (!visiblePencari.length && !visibleLicensed.length && !visibleYoutube.length && !visibleVideos.length) {
       statusEl.textContent = 'No results found for this filter. Try switching to "All" or another query.';
       statusEl.classList.remove('hidden');
       resultsEl.innerHTML = '';
@@ -670,8 +673,17 @@
     statusEl.classList.add('hidden');
     let html = '';
 
-    if (visibleLicensed.length) {
-      html += `
+    const sectionMarkup = {
+      pencari: `
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-base font-bold tracking-tight text-white">PencariMusic Add-on</h2>
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-300">DURATION CHECKED ON PLAY</span>
+          </div>
+          <div id="search-sec-pencari" class="divide-y divide-white/10"></div>
+        </div>
+      `,
+      licensed: `
         <div class="space-y-1">
           <div class="flex items-center justify-between gap-2">
             <h2 class="text-base font-bold tracking-tight text-white">Free Full Tracks</h2>
@@ -680,35 +692,49 @@
           <p class="text-[11px] leading-relaxed text-zinc-500">Internet Archive recordings with Creative Commons or public-domain license metadata. Availability varies by song.</p>
           <div id="search-sec-licensed" class="divide-y divide-white/10"></div>
         </div>
-      `;
-    }
-
-    if (visibleYoutube.length) {
-      html += `
-        <div class="space-y-1">
-          <div class="flex items-center justify-between">
-            <h2 class="text-base font-bold tracking-tight text-white">YouTube Audio</h2>
-            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-zinc-300">ADAPTIVE QUALITY</span>
+      `
+    };
+    const sectionOrder = pState.enginePref === 'pencari'
+      ? ['pencari', 'licensed', 'youtube', 'videos']
+      : ['licensed', 'pencari', 'youtube', 'videos'];
+    const sectionVisible = {
+      pencari: visiblePencari.length,
+      licensed: visibleLicensed.length,
+      youtube: visibleYoutube.length,
+      videos: visibleVideos.length
+    };
+    for (const section of sectionOrder) {
+      if (sectionMarkup[section]) {
+        if (sectionVisible[section]) html += sectionMarkup[section];
+        continue;
+      }
+      if (section === 'youtube' && visibleYoutube.length) {
+        html += `
+          <div class="space-y-1">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base font-bold tracking-tight text-white">YouTube Audio</h2>
+              <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-zinc-300">ADAPTIVE QUALITY</span>
+            </div>
+            <div id="search-sec-youtube" class="divide-y divide-white/10"></div>
           </div>
-          <div id="search-sec-youtube" class="divide-y divide-white/10"></div>
-        </div>
-      `;
-    }
-
-    if (visibleVideos.length) {
-      html += `
-        <div class="space-y-1">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-base font-bold tracking-tight text-white">YouTube Video</h2>
-            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-red-300">EMBEDDED PLAYER</span>
+        `;
+      }
+      if (section === 'videos' && visibleVideos.length) {
+        html += `
+          <div class="space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-base font-bold tracking-tight text-white">YouTube Video</h2>
+              <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-red-300">EMBEDDED PLAYER</span>
+            </div>
+            <div id="search-sec-videos" class="divide-y divide-white/10"></div>
           </div>
-          <div id="search-sec-videos" class="divide-y divide-white/10"></div>
-        </div>
-      `;
+        `;
+      }
     }
 
     resultsEl.innerHTML = html;
 
+    if (visiblePencari.length) renderTrackRows(document.getElementById('search-sec-pencari'), visiblePencari);
     if (visibleLicensed.length) renderTrackRows(document.getElementById('search-sec-licensed'), visibleLicensed);
     if (visibleYoutube.length) renderTrackRows(document.getElementById('search-sec-youtube'), visibleYoutube);
     if (visibleVideos.length) renderTrackRows(document.getElementById('search-sec-videos'), visibleVideos);
@@ -725,7 +751,7 @@
     const cancelBtn = document.getElementById('btn-search-cancel');
 
     if (!query.trim()) {
-      uiState.searchResultsData = { licensed: [], youtube: [], videos: [] };
+      uiState.searchResultsData = { pencari: [], licensed: [], youtube: [], videos: [] };
       resultsEl.innerHTML = '';
       document.getElementById('home-search-suggestions').classList.add('hidden');
       document.getElementById('search-input').setAttribute('aria-expanded', 'false');
@@ -750,7 +776,10 @@
 
     const results = await searchDualCatalog(query, pState.ytApiKey);
     if (requestId !== searchRequestId) return;
-    if (pState.enginePref === 'youtube') results.licensed = [];
+    if (pState.enginePref === 'youtube') {
+      results.pencari = [];
+      results.licensed = [];
+    }
     uiState.searchResultsData = results;
 
     renderDualSearchResults();
@@ -1106,7 +1135,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=31').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=32').catch(() => {});
   }
 
   renderHomeRecent();

@@ -5,6 +5,7 @@ A lightweight music-player PWA built with vanilla JavaScript and Cloudflare Work
 ## Playback sources
 
 - Free Full Tracks searches Internet Archive for complete audio files with explicit Creative Commons or public-domain license metadata. Tracks are shown separately with file format and license/archive links.
+- PencariMusic is a separate add-on source, proxied through the Cloudflare Worker and played as direct audio streams when available. Streams shorter than 45 seconds or without a measurable duration are rejected; actual content and audio quality depend on the provider.
 - YouTube Audio and video results always play through YouTube's embedded player. Open-licensed tracks never switch to YouTube automatically.
 - Short commercial previews are not used. ByteMusic does not extract or proxy audio from YouTube.
 
@@ -14,10 +15,10 @@ No free legal source provides every commercial song in full; the open-license co
 
 - `index.html` — app layout and settings
 - `style.css` — responsive visual styling
-- `api.js` — YouTube search, licensed recording lookup, and lyrics
+- `api.js` — PencariMusic and YouTube search, licensed recording lookup, and lyrics
 - `player.js` — playback engine, queue, and media-session controls
 - `ui.js` — search, library, and navigation
-- `worker.js` — YouTube search endpoint
+- `worker.js` — PencariMusic and YouTube search endpoints
 - `sw.js` — PWA asset cache
 
 Deploy with the included `wrangler.jsonc` configuration.

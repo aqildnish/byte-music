@@ -57,6 +57,7 @@
 
         <div id="search-filter-pills" class="hidden flex gap-2 overflow-x-auto no-scrollbar pt-0.5">
           <button data-filter="all" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#fa243c] text-white transition flex-shrink-0">All</button>
+          <button data-filter="pencari" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10 transition flex-shrink-0">PencariMusic Full Tracks</button>
           <button data-filter="licensed" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10 transition flex-shrink-0">Free Full Tracks</button>
           <button data-filter="youtube" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10 transition flex-shrink-0">YouTube Audio</button>
           <button data-filter="videos" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10 transition flex-shrink-0">YouTube Video</button>
@@ -546,7 +547,7 @@
       </div>
       <div class="space-y-1">
         <h3 class="text-xl font-extrabold tracking-tight">ByteMusic</h3>
-        <p class="text-xs font-semibold uppercase tracking-widest text-[#fa243c]">Version 31 • Progressive Web App</p>
+        <p class="text-xs font-semibold uppercase tracking-widest text-[#fa243c]">Version 32 • Progressive Web App</p>
       </div>
       <p class="text-xs text-zinc-300 leading-relaxed">
         A mobile-friendly music player with full-length open-licensed audio, a separate YouTube player, live lyrics, playlists, and Picture-in-Picture where supported.
@@ -597,7 +598,8 @@
       <div class="space-y-2">
         <label class="text-xs font-semibold text-zinc-300">Default Search Priority</label>
         <select id="engine-pref-select" class="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none">
-          <option value="hybrid">Free full tracks first</option>
+          <option value="hybrid">Open-license full tracks first</option>
+          <option value="pencari">PencariMusic full tracks first</option>
           <option value="youtube">YouTube player only</option>
         </select>
       </div>
@@ -608,14 +610,14 @@
           class="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none" />
       </div>
       <p class="text-[11px] leading-relaxed text-zinc-500">
-        Free Full Tracks searches Internet Archive for full-length audio with Creative Commons or public-domain licensing. Coverage depends on what has been openly licensed and uploaded; most commercial releases are not available free in full. YouTube results stay in YouTube's player.
+        PencariMusic results use the configured add-on stream endpoint. Free Full Tracks is limited to Internet Archive files with Creative Commons or public-domain licensing. YouTube results stay in YouTube's player.
       </p>
       <p class="text-[11px] leading-relaxed text-zinc-500">
         Video captions and quality are best-effort YouTube player settings. Video information and comments require a YouTube Data API v3 key; PiP availability depends on your browser/device.
       </p>
 
       <button id="btn-force-update" class="w-full py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-white active:bg-white/20 transition">
-        Reload &amp; Clear App Cache (v31)
+        Reload &amp; Clear App Cache (v32)
       </button>
       <button id="btn-close-settings" class="w-full py-2.5 rounded-xl bg-[#fa243c] font-semibold text-sm">Done</button>
     </div>
@@ -623,9 +625,9 @@
 
   <div id="toast" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-800/95 border border-white/10 text-xs font-medium text-white shadow-xl opacity-0 pointer-events-none transition-opacity duration-300"></div>
 
-  <script src="api.js?v=31"></script>
-  <script src="lyrics.js?v=31"></script>
-  <script src="player.js?v=31"></script>
-  <script src="ui.js?v=31"></script>
+  <script src="api.js?v=32"></script>
+  <script src="lyrics.js?v=32"></script>
+  <script src="player.js?v=32"></script>
+  <script src="ui.js?v=32"></script>
 </body>
 </html>
