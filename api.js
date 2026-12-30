@@ -136,6 +136,8 @@ window.ByteAPI = (() => {
       return {
         id: `chart-song-${rawId}`,
         source: 'itunes-meta',
+        provider: 'Apple Music',
+        providerUrl: `https://music.apple.com/search?term=${encodeURIComponent(`${title} ${artist}`)}`,
         title,
         artist,
         cover: upgradeItunesArt(rawImg),
@@ -208,6 +210,9 @@ window.ByteAPI = (() => {
         .map((s) => ({
           id: `itunes-song-${s.trackId}`,
           source: 'itunes-meta',
+          provider: 'Apple Music',
+          previewUrl: toHttps(s.previewUrl),
+          providerUrl: toHttps(s.trackViewUrl),
           title: s.trackName,
           artist: s.artistName || artistInfo.name,
           cover: upgradeItunesArt(s.artworkUrl100),
@@ -253,6 +258,9 @@ window.ByteAPI = (() => {
       .map((s) => ({
         id: `itunes-song-${s.trackId}`,
         source: 'itunes-meta',
+        provider: 'Apple Music',
+        previewUrl: toHttps(s.previewUrl),
+        providerUrl: toHttps(s.trackViewUrl),
         title: s.trackName,
         artist: s.artistName || 'Artist',
         cover: upgradeItunesArt(s.artworkUrl100),
@@ -334,6 +342,9 @@ window.ByteAPI = (() => {
           return wData.items.map((item) => ({
             id: item.id || `itunes-song-${Date.now()}-${Math.random()}`,
             source: 'itunes-meta',
+            provider: item.provider || 'Apple Music',
+            previewUrl: toHttps(item.previewUrl),
+            providerUrl: toHttps(item.providerUrl),
             title: item.title,
             artist: item.artist,
             cover: toHttps(item.cover) || FALLBACK_COVER,
@@ -363,6 +374,9 @@ window.ByteAPI = (() => {
         .map((s) => ({
           id: `itunes-song-${s.trackId}`,
           source: 'itunes-meta',
+          provider: 'Apple Music',
+          previewUrl: toHttps(s.previewUrl),
+          providerUrl: toHttps(s.trackViewUrl),
           title: s.trackName,
           artist: s.artistName,
           cover: upgradeItunesArt(s.artworkUrl100),
@@ -370,6 +384,35 @@ window.ByteAPI = (() => {
         }));
     } catch (_) {
       return [];
+    }
+  }
+
+  async function resolveOfficialPreview(track) {
+    if (!track || track.source === 'youtube') return null;
+    if (track.previewUrl) return track;
+
+    try {
+      const trackId = String(track.id || '').match(/(?:itunes-song-|chart-song-)(\d+)/)?.[1];
+      const url = trackId
+        ? `https://itunes.apple.com/lookup?id=${encodeURIComponent(trackId)}&country=MY`
+        : `https://itunes.apple.com/search?term=${encodeURIComponent(`${track.title} ${track.artist}`)}&country=MY&entity=song&limit=5`;
+      const res = await fetchWithTimeout(url, {}, 3500);
+      if (!res.ok) return null;
+      const data = await res.json();
+      const exact = (data.results || []).find((item) =>
+        normalizeText(item.trackName) === normalizeText(track.title) &&
+        normalizeText(item.artistName) === normalizeText(track.artist)
+      );
+      if (!exact?.previewUrl) return null;
+      return {
+        ...track,
+        provider: 'Apple Music',
+        previewUrl: toHttps(exact.previewUrl),
+        providerUrl: toHttps(exact.trackViewUrl) ||
+          `https://music.apple.com/search?term=${encodeURIComponent(`${track.title} ${track.artist}`)}`
+      };
+    } catch (_) {
+      return null;
     }
   }
 
@@ -495,16 +538,6 @@ window.ByteAPI = (() => {
 
     if (tracks.length) setCachedYtSearch(normalized, tracks);
     return tracks;
-  }
-
-  async function findYoutubeMatch(title, artist, customApiKey = '') {
-    const query = `${title} ${artist}`.trim();
-    if (!query) return null;
-    const tracks = await searchYoutubeTracks(query, customApiKey);
-    const best = tracks
-      .map((track) => ({ track, score: scoreTrackMatch(track, query) }))
-      .sort((a, b) => b.score - a.score)[0];
-    return best?.score >= 90 ? best.track : null;
   }
 
   async function searchLicensedLosslessTracks(query) {
@@ -688,18 +721,8 @@ window.ByteAPI = (() => {
     const official = officialRes.status === 'fulfilled' ? officialRes.value : [];
     const youtube = youtubeRes.status === 'fulfilled' ? youtubeRes.value : [];
     const lossless = losslessRes.status === 'fulfilled' ? losslessRes.value : [];
-    const officialWithYoutubeMatches = official.map((track) => {
-      const match = youtube
-        .map((candidate) => ({
-          candidate,
-          score: scoreTrackMatch(candidate, `${track.title} ${track.artist}`)
-        }))
-        .sort((a, b) => b.score - a.score)[0];
-      return match?.score >= 90 ? { ...track, youtubeFallbackId: match.candidate.id } : track;
-    });
-
     return {
-      official: attachLosslessStreams(officialWithYoutubeMatches, lossless),
+      official: attachLosslessStreams(official, lossless),
       youtube,
       videos: videoRes.status === 'fulfilled' ? videoRes.value : []
     };
@@ -709,9 +732,7 @@ window.ByteAPI = (() => {
     if (enginePref === 'youtube') {
       return searchYoutubeTracks(query, customApiKey);
     }
-    const official = await searchOfficialTracks(query);
-    if (official.length) return official;
-    return searchYoutubeTracks(query, customApiKey);
+    return searchOfficialTracks(query);
   }
 
   // ==========================================
@@ -797,9 +818,9 @@ window.ByteAPI = (() => {
     fetchChartEntries,
     fetchArtistProfile,
     fetchAlbumTracks,
+    resolveOfficialPreview,
     searchOfficialTracks,
     searchYoutubeTracks,
-    findYoutubeMatch,
     searchDualCatalog,
     searchTracks,
     searchYoutubeVideos,

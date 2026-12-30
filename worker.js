@@ -47,7 +47,9 @@ async function handleCatalogSearch(request, ctx) {
   }
 
   const cache = caches.default;
-  const cacheKey = new Request(url.toString(), { method: 'GET' });
+  const cacheUrl = new URL(url);
+  cacheUrl.searchParams.set('_cache', 'official-audio-v2');
+  const cacheKey = new Request(cacheUrl.toString(), { method: 'GET' });
   const cached = await cache.match(cacheKey);
   if (cached) return cached;
 
@@ -79,6 +81,9 @@ async function handleCatalogSearch(request, ctx) {
       album: item.collectionName || '',
       cover: upgradeArtwork(item.artworkUrl100),
       duration: Math.round((item.trackTimeMillis || 0) / 1000),
+      provider: 'Apple Music',
+      previewUrl: item.previewUrl || '',
+      providerUrl: item.trackViewUrl || '',
       source: 'itunes-meta'
     });
   }
@@ -95,6 +100,9 @@ async function handleCatalogSearch(request, ctx) {
       album: track.album?.title || '',
       cover: track.album?.cover_xl || track.album?.cover_big || track.album?.cover_medium || '',
       duration: Number(track.duration || 0),
+      provider: 'Deezer',
+      previewUrl: track.preview || '',
+      providerUrl: track.link || '',
       source: 'itunes-meta'
     });
   }

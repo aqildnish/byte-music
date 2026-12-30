@@ -417,10 +417,12 @@
             <button data-artist-name="${escapeHtml(t.artist)}" class="artist-link text-[13px] text-zinc-400 hover:text-white hover:underline truncate block max-w-full text-left">
               ${escapeHtml(t.artist)}
             </button>
+            ${t.source === 'itunes-meta' ? `<span class="text-[9px] font-semibold uppercase tracking-wider text-sky-300">${escapeHtml(t.provider || 'Official Music')}</span>` : ''}
+            ${t.providerUrl ? `<a href="${escapeHtml(t.providerUrl)}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-sky-300 hover:underline">Open full track in ${escapeHtml(t.provider || 'music service')}</a>` : ''}
             ${t.losslessStreamUrl || t.source === 'internet-archive' ? `<a href="${escapeHtml(t.losslessArchiveUrl || t.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-emerald-300 hover:underline">Internet Archive</a><span class="text-zinc-600"> · </span><a href="${escapeHtml(t.losslessLicenseUrl || t.licenseUrl || t.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-emerald-300 hover:underline">License</a>` : ''}
           </div>
           <span class="text-[9px] font-bold tracking-wider text-[#fa243c]">${isQueueList && t.isAutoplay ? 'RADIO' : t.losslessStreamUrl ? `${escapeHtml(t.losslessFormat || 'LOSSLESS')} AVAILABLE` : t.source === 'internet-archive' ? escapeHtml(t.losslessFormat || 'LOSSLESS') : ''}</span>
-          <span class="text-xs text-zinc-500 tabular-nums">${t.duration ? BytePlayer.formatTime(t.duration) : ''}</span>
+          <span class="text-[10px] text-zinc-500 tabular-nums">${t.previewUrl ? 'PREVIEW' : t.duration ? BytePlayer.formatTime(t.duration) : ''}</span>
           ${
             isQueueList
               ? `<button data-remove-q="${idx}" aria-label="Remove from Queue" class="p-1.5 text-zinc-400 hover:text-rose-400">
@@ -672,8 +674,8 @@
       html += `
         <div class="space-y-1">
           <div class="flex items-center justify-between">
-            <h2 class="text-base font-bold tracking-tight text-white">Music Catalog</h2>
-            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-400">OPEN-LICENSE AUDIO WHEN AVAILABLE</span>
+            <h2 class="text-base font-bold tracking-tight text-white">Official Music</h2>
+            <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-emerald-400">OFFICIAL PROVIDER PREVIEWS</span>
           </div>
           <div id="search-sec-official" class="divide-y divide-white/10"></div>
         </div>
@@ -684,7 +686,7 @@
       html += `
         <div class="space-y-1">
           <div class="flex items-center justify-between">
-            <h2 class="text-base font-bold tracking-tight text-white">YouTube Player</h2>
+            <h2 class="text-base font-bold tracking-tight text-white">YouTube Audio</h2>
             <span class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold tracking-wider text-zinc-300">ADAPTIVE QUALITY</span>
           </div>
           <div id="search-sec-youtube" class="divide-y divide-white/10"></div>
@@ -955,6 +957,9 @@
   document.getElementById('sheet-drag-handle').addEventListener('click', () => {
     sheet.classList.remove('open');
   });
+  document.getElementById('btn-minimize-player').addEventListener('click', () => {
+    sheet.classList.remove('open');
+  });
 
   let touchStartY = 0;
   sheet.addEventListener('touchstart', (e) => {
@@ -1100,7 +1105,7 @@
   });
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=28').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=29').catch(() => {});
   }
 
   renderHomeRecent();

@@ -1,5 +1,11 @@
 window.BytePlayer = (() => {
-  const { FALLBACK_COVER, fetchHdArtwork, findYoutubeMatch, searchTracks } = window.ByteAPI;
+  const {
+    FALLBACK_COVER,
+    fetchHdArtwork,
+    resolveOfficialPreview,
+    searchOfficialTracks,
+    searchYoutubeTracks
+  } = window.ByteAPI;
   const ByteLyrics = window.ByteLyrics;
 
   const SILENT_WAV =
@@ -229,7 +235,7 @@ window.BytePlayer = (() => {
   }
 
   // Ensures the loaded audio stream is FULL-LENGTH (> 45s) and actually plays
-  function playFullAudioUrlWithTimeout(url, timeoutMs = 7500) {
+  function playFullAudioUrlWithTimeout(url, timeoutMs = 7500, allowPreview = false) {
     return new Promise((resolve, reject) => {
       let settled = false;
       const attemptId = state.playAttemptId;
@@ -259,7 +265,7 @@ window.BytePlayer = (() => {
           return;
         }
         // Reject 30-second preview clips automatically
-        if (Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45) {
+        if (!allowPreview && Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45) {
           if (!settled) {
             settled = true;
             cleanup();
@@ -278,7 +284,7 @@ window.BytePlayer = (() => {
           }
           return;
         }
-        if (Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45) {
+        if (!allowPreview && Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 45) {
           onMeta();
           return;
         }
@@ -368,7 +374,7 @@ window.BytePlayer = (() => {
       return;
     }
 
-    // 2. Catalog audio: prefer licensed lossless, then use the embedded player.
+    // 2. Catalog audio: use licensed lossless or an official provider preview only.
     hideYoutubePlayer();
     audio.pause();
     audio.removeAttribute('src');
@@ -423,20 +429,20 @@ window.BytePlayer = (() => {
       }
 
       if (!played && track.source !== 'internet-archive') {
-        badgeEl.textContent = 'OPENING YOUTUBE PLAYER...';
-        const youtubeTrack = track.youtubeFallbackId
-          ? { id: track.youtubeFallbackId }
-          : await findYoutubeMatch(track.title, track.artist, state.ytApiKey);
+        badgeEl.textContent = 'LOADING OFFICIAL PREVIEW...';
+        const officialTrack = await resolveOfficialPreview(track);
         if (attemptId !== state.playAttemptId) return;
-        if (youtubeTrack?.id) {
-          state.activeEngine = 'youtube';
-          syncStageVisibility();
-          await startYoutubePlayer(youtubeTrack.id, badgeEl);
+        if (officialTrack?.previewUrl) {
+          Object.assign(track, officialTrack);
+          await playFullAudioUrlWithTimeout(officialTrack.previewUrl, 5000, true);
           if (attemptId !== state.playAttemptId) return;
-          badgeEl.textContent = 'YOUTUBE PLAYER • ADAPTIVE QUALITY';
+          badgeEl.textContent = `${String(officialTrack.provider || 'OFFICIAL').toUpperCase()} • OFFICIAL PREVIEW`;
           state.isPlaying = true;
           updatePlayStateUI();
           if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+          if (officialTrack.providerUrl) {
+            toast('Official preview playing • Open the provider for the full track');
+          }
           return;
         }
       }
@@ -462,7 +468,7 @@ window.BytePlayer = (() => {
       badgeEl.textContent = 'AUDIO UNAVAILABLE';
       toast(track.source === 'internet-archive'
         ? 'This open-license audio file could not be played by your browser'
-        : 'No match found—try a YouTube result or a different title');
+        : 'No official preview available—open the music provider link or choose a YouTube result');
       state.isPlaying = false;
       updatePlayStateUI();
     }
@@ -561,7 +567,9 @@ window.BytePlayer = (() => {
       const query = track.source === 'youtube'
         ? `${primaryArtist} live performance`
         : primaryArtist;
-      const found = await searchTracks(query, state.enginePref, state.ytApiKey);
+      const found = track.source === 'youtube'
+        ? await searchYoutubeTracks(query, state.ytApiKey)
+        : await searchOfficialTracks(query);
       if (requestId !== state.autoplayRequestId || getCurrentTrack()?.id !== track.id) return [];
 
       const seen = new Set([

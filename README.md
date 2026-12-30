@@ -4,11 +4,11 @@ A lightweight music-player PWA built with vanilla JavaScript and Cloudflare Work
 
 ## Playback sources
 
-- The music catalog provides metadata and artwork. When a matching Internet Archive recording has a Creative Commons or public-domain license, ByteMusic can play its lossless file directly.
-- Other catalog tracks fall back to YouTube's embedded player. YouTube selects playback quality adaptively; lock-screen and background playback depend on YouTube and the browser/device.
+- Official Music results play Apple Music or Deezer previews when available, or matching Internet Archive recordings with Creative Commons/public-domain licenses. Full commercial tracks open at their official provider.
+- YouTube Audio and video results always play through YouTube's embedded player. Catalog tracks never switch to YouTube automatically.
 - ByteMusic does not extract or proxy audio from YouTube.
 
-Full-length commercial catalog playback and a fixed bitrate cannot be guaranteed by a free web app. For the best source quality, use licensed lossless recordings or YouTube's supported player and quality controls.
+Commercial catalog previews are short samples, not full tracks. Full-length commercial playback requires the relevant provider; fixed bitrate depends on that provider and the browser/device. The mini-player, media controls, minimize button, and PiP are available where supported.
 
 ## Main files
 
